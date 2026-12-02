@@ -65,6 +65,12 @@ func (m *bgpV3Mock) handlePrefixes(w http.ResponseWriter, r *http.Request, body 
 			writeJSON(w, http.StatusConflict, map[string]interface{}{"detail": m.prefixConflict, "state": "deploying"})
 			return true
 		}
+		if le, ok := req["le"]; ok && le != nil && m.noLe {
+			writeJSON(w, http.StatusConflict, map[string]interface{}{
+				"detail": "The firewall's BGP driver cannot set le.", "code": "bgp_capability_missing",
+			})
+			return true
+		}
 		if !m.enabled {
 			writeJSON(w, http.StatusConflict, map[string]interface{}{
 				"detail": "BGP peering is off on this Network.", "code": "bgp_peering_off",
@@ -499,5 +505,22 @@ func TestNetworkBgpPeering_DestroyRefusedWhileBgpPrefixesExist(t *testing.T) {
 				Config:    providerConfigBlock(mock.URL()),
 			},
 		},
+	})
+}
+
+func TestNetworkBgpPrefix_CapabilityMissingIsReadable(t *testing.T) {
+	mock := newMockAPIServer()
+	defer mock.Close()
+	bm := newBgpPrefixMock(mock)
+	bm.noLe = true
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProtoV6ProviderFactories(mock.URL()),
+		CheckDestroy:             bm.checkAllGone,
+		Steps: []resource.TestStep{{
+			Config: bgpPrefixConfig(mock.URL(), "  le = 32", "0.0.0.0/0"),
+			ExpectError: regexp.MustCompile(`(?s)MCS\s+refused\s+the\s+change:\s+The\s+firewall's\s+BGP\s+driver\s+cannot\s+set\s+le.*` +
+				`cannot\s+run\s+this\s+setting`),
+		}},
 	})
 }

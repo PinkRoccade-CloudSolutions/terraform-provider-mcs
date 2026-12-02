@@ -142,7 +142,8 @@ func (r *NetworkBgpPrefixResource) Schema(ctx context.Context, _ resource.Schema
 			"le": schema.Int64Attribute{
 				Optional: true,
 				Description: "Also match longer prefixes inside `prefix`, up to this length (FortiOS prefix-list `le`), " +
-					"e.g. `32` to accept host routes. Between the prefix length + 1 and 32. Unset: only the exact prefix.",
+					"e.g. `28`. Between the prefix length + 1 and 32. Unset: for `in`, MCS matches up to `32` (any longer " +
+					"prefix inside, and a /32 exactly); for `out`, only the exact prefix.",
 				Validators: []validator.Int64{int64validator.Between(1, 32)},
 			},
 			"description": schema.StringAttribute{
@@ -254,6 +255,14 @@ func bgpPrefixFromAPI(m *NetworkBgpPrefixResourceModel, api *bgpPrefixAPIModel) 
 	m.Description = types.StringValue(api.Description)
 }
 
+// 409 codes MCS answers BGP Prefix writes with.
+const (
+	// bgpPeeringOffCode: the network's BGP peering is off.
+	bgpPeeringOffCode = "bgp_peering_off"
+	// bgpCapabilityMissingCode: the firewall's BGP driver cannot run what was asked, e.g. `le`.
+	bgpCapabilityMissingCode = "bgp_capability_missing"
+)
+
 // bgpPrefixRefusal explains a 409: BGP peering is off on the network, or the network cannot be
 // changed right now (no domain, not active, a deploy or teardown queued, no BGP driver).
 func bgpPrefixRefusal(err error) string {
@@ -261,9 +270,13 @@ func bgpPrefixRefusal(err error) string {
 	if reason == "" {
 		reason = err.Error()
 	}
-	if apiclient.Code(err) == "bgp_peering_off" {
+	switch apiclient.Code(err) {
+	case bgpPeeringOffCode:
 		return fmt.Sprintf("MCS refused the change: %s\n\nSwitch BGP peering on for the network first: set `network` "+
 			"to `mcs_network_bgp_peering.<name>.network` so Terraform does that before it creates the prefix.", reason)
+	case bgpCapabilityMissingCode:
+		return fmt.Sprintf("MCS refused the change: %s\n\nThe network's firewall cannot run this setting (for "+
+			"example `le`); leave it out.", reason)
 	}
 	return fmt.Sprintf("MCS refused the change: %s", reason)
 }

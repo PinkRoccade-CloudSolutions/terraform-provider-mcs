@@ -15,6 +15,8 @@ Every create, update and delete saves the prefix in MCS and queues one BGP chang
 
 **Outbound prefixes** need `prefix` and cannot have a `load_balancer_pool`.
 
+**Refusals.** MCS checks a prefix before queueing it and reports a rejected value per field (HTTP 400): for example a pool that is not free, a duplicate prefix, or a staff `prefix` that equals an existing load balancer pool's prefix (use `load_balancer_pool` for that). A setting the firewall's BGP driver cannot run, such as `le`, is refused with HTTP 409 and MCS's reason.
+
 **Ordering.** Set `network` to `mcs_network_bgp_peering.<name>.network` rather than to the network's ID. Terraform then creates the prefix after peering is switched on and destroys it before peering is switched off, which MCS requires: it refuses (HTTP 409) to create a prefix while peering is off, and to switch peering off while the network has prefixes.
 
 **A failed create.** MCS keeps a saved prefix when its job rolls back (the next change on the network applies it again). Terraform keeps it in state and marks it tainted, so the next apply destroys it, which frees its pool, and creates it again.
@@ -81,7 +83,7 @@ output "k8s_lb_prefix" {
 | `direction`          | String | **Yes**  | `in` (the VDOM accepts the prefix from the peers) or `out` (the VDOM advertises it to them). Changing it recreates the prefix. |
 | `load_balancer_pool` | String | No       | Inbound only: UUID of a free load balancer pool of the network's customer whose prefix the VDOM accepts. Changing it recreates the prefix. |
 | `prefix`             | String | No       | IPv4 prefix in CIDR notation with the host bits cleared, e.g. `203.0.113.16/28`. Required for `out`; for `in`, set it (MCS staff only) instead of `load_balancer_pool`. With a pool, it is read from the pool. Changing it recreates the prefix. |
-| `le`                 | Number | No       | Also match longer prefixes inside `prefix`, up to this length (FortiOS prefix-list `le`), e.g. `32` to accept host routes. Between the prefix length + 1 and 32. Unset: only the exact prefix. |
+| `le`                 | Number | No       | Also match longer prefixes inside `prefix`, up to this length (FortiOS prefix-list `le`), e.g. `28`. Between the prefix length + 1 and 32. Unset: for `in`, MCS matches up to `32` (any longer prefix inside, and a /32 exactly); for `out`, only the exact prefix. |
 | `description`        | String | No       | What the prefix is for (max 255 characters). Defaults to `""`. |
 | `timeouts`           | Block  | No       | `create`, `update` and `delete` durations (e.g. `"30m"`). All default to 20 minutes. |
 

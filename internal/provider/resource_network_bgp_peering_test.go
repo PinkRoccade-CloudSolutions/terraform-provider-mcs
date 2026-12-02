@@ -46,6 +46,7 @@ type bgpV3Mock struct {
 	pools          map[string]string // load balancer pool id -> prefix
 	nextPrefix     int
 	prefixConflict string // when set, writes to BGP Prefixes answer 409 with this detail
+	noLe           bool   // when set, writes with an le answer 409 bgp_capability_missing
 	prefixPosts    []map[string]interface{}
 	prefixPatches  []map[string]interface{}
 	prefixDeletes  int
