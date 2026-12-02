@@ -42,6 +42,8 @@ type NetworkBgpPeeringResourceModel struct {
 }
 
 // bgpPeeringAPIModel is BgpPeeringV3: a Network's BGP peering, `enabled: false` while it is off.
+// The detailed inbound_prefixes and outbound_prefixes lists are not read: accepted_prefixes already
+// lists every inbound prefix, and each manual prefix is its own mcs_network_bgp_prefix.
 type bgpPeeringAPIModel struct {
 	Enabled          bool     `json:"enabled"`
 	NeighborGroup    *string  `json:"neighbor_group"`
@@ -87,7 +89,8 @@ func (r *NetworkBgpPeeringResource) Schema(ctx context.Context, _ resource.Schem
 				Computed:    true,
 				ElementType: types.StringType,
 				Description: "Prefixes the VDOM accepts from peers on the network: the load balancer pools of the " +
-					"Kubernetes clusters using it. Empty: it accepts nothing. MCS keeps it up to date as clusters change.",
+					"Kubernetes clusters using it and the inbound `mcs_network_bgp_prefix` prefixes. Empty: it accepts " +
+					"nothing. MCS keeps it up to date as clusters and prefixes change.",
 				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 			},
 		},
@@ -277,12 +280,22 @@ func (r *NetworkBgpPeeringResource) Delete(ctx context.Context, req resource.Del
 	}
 }
 
+// bgpPrefixesExistCode marks the 409 MCS answers switching peering off with while the network
+// still has BGP Prefixes.
+const bgpPrefixesExistCode = "bgp_prefixes_exist"
+
 // bgpPeeringConflictMessage explains a 409 on switching peering off with MCS's own reason, e.g.
 // the Kubernetes clusters that still use the network.
 func bgpPeeringConflictMessage(networkID string, err error) string {
 	reason := apiclient.Detail(err)
 	if reason == "" {
 		reason = err.Error()
+	}
+	if apiclient.Code(err) == bgpPrefixesExistCode {
+		return fmt.Sprintf("MCS refused to switch BGP peering off for network %s: %s\n\n"+
+			"MCS keeps BGP peering on while the network has BGP prefixes. Destroy the `mcs_network_bgp_prefix` "+
+			"resources of the network first: set their `network` to `mcs_network_bgp_peering.<name>.network` so "+
+			"Terraform destroys them before the peering.", networkID, reason)
 	}
 	return fmt.Sprintf("MCS refused to switch BGP peering off for network %s: %s\n\n"+
 		"MCS keeps BGP peering on while a Kubernetes cluster that has not been destroyed uses the network, "+

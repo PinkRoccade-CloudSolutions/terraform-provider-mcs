@@ -126,6 +126,7 @@ func (p *MCSProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewNATTranslationResource,
 		NewNetworkResource,
 		NewNetworkBgpPeeringResource,
+		NewNetworkBgpPrefixResource,
 		NewNetworkDhcpLeaseResource,
 		NewNetworkDhcpServerResource,
 		NewNetworkPoolResource,

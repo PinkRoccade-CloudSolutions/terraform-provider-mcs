@@ -16,9 +16,10 @@ import (
 // teardown. It is a variable so tests can shorten it.
 var networkOperationPollInterval = 5 * time.Second
 
-// networkOperationAPIModel is a queued deploy, undeploy or DHCP change (NetworkOperation in the
-// v3 API). Network is filled in once the deploy has written the Network row; DhcpLease once a
-// static lease change has written the lease row.
+// networkOperationAPIModel is a queued deploy, undeploy, DHCP or BGP change (NetworkOperation in
+// the v3 API). Network is filled in once the deploy has written the Network row; DhcpLease once a
+// static lease change has written the lease row. BgpPrefix is the BGP Prefix row a POST or PATCH
+// saved; MCS answers it on the write only (null when polling), so the poll keeps it.
 // Steps and Rollback are only filled in for V2 jobs.
 type networkOperationAPIModel struct {
 	JobID     int64                        `json:"job_id"`
@@ -29,6 +30,7 @@ type networkOperationAPIModel struct {
 	Message   *string                      `json:"message"`
 	Network   *networkV3APIModel           `json:"network"`
 	DhcpLease *dhcpLeaseAPIModel           `json:"dhcp_lease"`
+	BgpPrefix *bgpPrefixAPIModel           `json:"bgp_prefix"`
 	Steps     []networkOperationStep       `json:"steps"`
 	Rollback  *networkOperationRollbackAPI `json:"rollback"`
 	// Warnings (V2) lists what succeeded with a caveat, e.g. a deferred FortiManager install.
@@ -185,6 +187,9 @@ func waitForNetworkOperation(ctx context.Context, c *apiclient.Client, op *netwo
 		}
 		if next.DhcpLease == nil {
 			next.DhcpLease = last.DhcpLease
+		}
+		if next.BgpPrefix == nil {
+			next.BgpPrefix = last.BgpPrefix
 		}
 		tflog.Debug(ctx, "polled network operation", map[string]interface{}{
 			"job_id": next.JobID,
