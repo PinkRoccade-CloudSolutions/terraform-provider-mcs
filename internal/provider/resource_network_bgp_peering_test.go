@@ -40,12 +40,26 @@ type bgpV3Mock struct {
 	pendingPolls int
 	puts         []string // request bodies of the PUTs
 	deletes      int
+
+	// BGP Prefixes (resource_network_bgp_prefix_test.go).
+	bgpPrefixes    map[string]map[string]interface{}
+	pools          map[string]string // load balancer pool id -> prefix
+	nextPrefix     int
+	prefixConflict string // when set, writes to BGP Prefixes answer 409 with this detail
+	noLe           bool   // when set, writes with an le answer 409 bgp_capability_missing
+	prefixPosts    []map[string]interface{}
+	prefixPatches  []map[string]interface{}
+	prefixDeletes  int
 }
 
 func newBgpV3Mock(mock *mockAPIServer) *bgpV3Mock {
-	m := &bgpV3Mock{jobs: map[int]*bgpMockJob{}, nextJob: 700, pendingPolls: 2, prefixes: []string{}}
+	m := &bgpV3Mock{
+		jobs: map[int]*bgpMockJob{}, nextJob: 700, pendingPolls: 2, prefixes: []string{},
+		bgpPrefixes: map[string]map[string]interface{}{}, pools: map[string]string{},
+	}
 	mock.On("/api/v3/networking/operations/", m.handleOperation)
 	mock.On("/api/v3/networking/networks/", m.handlePeering)
+	mock.On(bgpPrefixesPath, m.handlePrefixes)
 	return m
 }
 
@@ -125,6 +139,14 @@ func (m *bgpV3Mock) handlePeering(w http.ResponseWriter, r *http.Request, body [
 		writeJSON(w, http.StatusAccepted, m.jobJSON(j))
 	case http.MethodDelete:
 		m.deletes++
+		if ids := m.prefixIDs(); len(ids) > 0 {
+			writeJSON(w, http.StatusConflict, map[string]interface{}{
+				"detail":       "This Network has BGP Prefixes; delete them before switching BGP peering off.",
+				"code":         "bgp_prefixes_exist",
+				"bgp_prefixes": ids,
+			})
+			return
+		}
 		if len(m.clusters) > 0 {
 			writeJSON(w, http.StatusConflict, map[string]interface{}{
 				"detail":   fmt.Sprintf("Kubernetes Cluster %s uses this Network; switch BGP peering off once that cluster is destroyed.", strings.Join(m.clusters, ", ")),

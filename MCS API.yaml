@@ -13734,6 +13734,209 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v3/networking/bgp-prefixes/:
+    get:
+      operationId: v3_networking_bgp_prefixes_list
+      description: |-
+        GET  /api/v3/networking/bgp-prefixes/   BGP Prefixes in the caller's tenant.
+        POST /api/v3/networking/bgp-prefixes/   Add one to a Network with BGP peering on; answers 202.
+      parameters:
+      - in: query
+        name: direction
+        schema:
+          type: string
+          enum:
+          - in
+          - out
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: network
+        schema:
+          type: string
+          format: uuid
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      tags:
+      - v3/networking
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBgpPrefixV3List'
+          description: ''
+    post:
+      operationId: v3_networking_bgp_prefixes_create
+      description: |-
+        GET  /api/v3/networking/bgp-prefixes/   BGP Prefixes in the caller's tenant.
+        POST /api/v3/networking/bgp-prefixes/   Add one to a Network with BGP peering on; answers 202.
+      tags:
+      - v3/networking
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BgpPrefixCreateV3'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BgpPrefixCreateV3'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BgpPrefixCreateV3'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkOperation'
+          description: ''
+        '400':
+          description: Validation error (including a Network the caller cannot access)
+        '403':
+          description: networking.change_network required
+        '409':
+          description: 'BGP peering is off on the Network (code: bgp_peering_off),
+            or the Network has no Domain, is not active, has a deploy or teardown
+            queued or running, or its firewall has no BGP driver'
+  /api/v3/networking/bgp-prefixes/{id}/:
+    get:
+      operationId: v3_networking_bgp_prefixes_retrieve
+      description: |-
+        GET    /api/v3/networking/bgp-prefixes/<id>/
+        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change le or description; answers 202.
+        DELETE /api/v3/networking/bgp-prefixes/<id>/   Removes the row, frees its pool; answers 202.
+
+        network, direction, prefix and load_balancer_pool are fixed (Terraform: replace).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/networking
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BgpPrefixV3'
+          description: ''
+        '404':
+          description: Not found
+    patch:
+      operationId: v3_networking_bgp_prefixes_partial_update
+      description: |-
+        GET    /api/v3/networking/bgp-prefixes/<id>/
+        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change le or description; answers 202.
+        DELETE /api/v3/networking/bgp-prefixes/<id>/   Removes the row, frees its pool; answers 202.
+
+        network, direction, prefix and load_balancer_pool are fixed (Terraform: replace).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/networking
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBgpPrefixUpdateV3'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBgpPrefixUpdateV3'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBgpPrefixUpdateV3'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkOperation'
+          description: ''
+        '400':
+          description: Validation error, or an attempt to change a fixed field
+        '403':
+          description: networking.change_network required
+        '404':
+          description: Not found
+        '409':
+          description: 'BGP peering is off on the Network (code: bgp_peering_off),
+            or the Network has no Domain, is not active, has a deploy or teardown
+            queued or running, or its firewall has no BGP driver'
+    delete:
+      operationId: v3_networking_bgp_prefixes_destroy
+      description: |-
+        GET    /api/v3/networking/bgp-prefixes/<id>/
+        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change le or description; answers 202.
+        DELETE /api/v3/networking/bgp-prefixes/<id>/   Removes the row, frees its pool; answers 202.
+
+        network, direction, prefix and load_balancer_pool are fixed (Terraform: replace).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/networking
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkOperation'
+          description: ''
+        '403':
+          description: networking.change_network required
+        '404':
+          description: Not found
+        '409':
+          description: 'BGP peering is off on the Network (code: bgp_peering_off),
+            or the Network has no Domain, is not active, has a deploy or teardown
+            queued or running, or its firewall has no BGP driver'
   /api/v3/networking/dhcp-leases/:
     get:
       operationId: v3_networking_dhcp_leases_list
@@ -14307,9 +14510,9 @@ paths:
         '404':
           description: Not found
         '409':
-          description: The Network has no Domain, is not active, a deploy or teardown
-            of it is queued, or a Kubernetes Cluster that has not been destroyed uses
-            it
+          description: 'The Network has no Domain, is not active, a deploy or teardown
+            of it is queued, a Kubernetes Cluster that has not been destroyed uses
+            it, or it has BGP Prefixes (code: bgp_prefixes_exist, with bgp_prefixes)'
   /api/v3/networking/networks/{id}/deploy/:
     post:
       operationId: v3_networking_networks_deploy_create
@@ -15541,6 +15744,35 @@ components:
         * `500` - 500 Mbps
         * `1000` - 1 Gbps
         * `5000` - 5 Gbps
+    BgpPeeringPrefixV3:
+      type: object
+      description: One prefix the VDOM accepts from or advertises to the peers on
+        a Network, and where it comes from.
+      properties:
+        prefix:
+          type: string
+        le:
+          type: integer
+          nullable: true
+        source:
+          type: string
+          description: '``cluster``: a Kubernetes Cluster''s Load Balancer Pool;
+            ``manual``: a BGP Prefix.'
+        bgp_prefix:
+          type: string
+          format: uuid
+          nullable: true
+          description: The BGP Prefix, for a manual prefix.
+        cluster:
+          type: string
+          nullable: true
+          description: The Kubernetes Cluster, for a cluster prefix.
+      required:
+      - bgp_prefix
+      - cluster
+      - le
+      - prefix
+      - source
     BgpPeeringV3:
       type: object
       description: 'GET .../networks/<id>/bgp-peering/: whether the VDOM peers with
@@ -15559,12 +15791,115 @@ components:
           items:
             type: string
           description: 'The prefixes the VDOM accepts from peers on this Network:
-            the Load Balancer Pools of the Kubernetes Clusters using it. Empty: it
-            accepts nothing.'
+            the Load Balancer Pools of the Kubernetes Clusters using it and the inbound
+            BGP Prefixes. Empty: it accepts nothing.'
+        inbound_prefixes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BgpPeeringPrefixV3'
+          description: Every inbound prefix with its source; empty when off.
+        outbound_prefixes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BgpPeeringPrefixV3'
+          description: Every prefix the VDOM advertises; empty when off.
       required:
       - accepted_prefixes
       - enabled
+      - inbound_prefixes
       - neighbor_group
+      - outbound_prefixes
+    BgpPrefixCreateV3:
+      type: object
+      description: 'A BGP Prefix to add. Inbound: ``load_balancer_pool`` (or, staff
+        only, a free ``prefix``). Outbound: ``prefix``, no pool.'
+      properties:
+        network:
+          type: string
+          format: uuid
+        direction:
+          $ref: '#/components/schemas/BgpPrefixDirectionEnum'
+        prefix:
+          type: string
+          description: IPv4 CIDR with the host bits cleared.
+        load_balancer_pool:
+          type: string
+          format: uuid
+          nullable: true
+          description: Inbound only. A free Load Balancer Pool of the Network's Customer.
+        le:
+          type: integer
+          maximum: 32
+          minimum: 1
+          nullable: true
+          description: Also match longer prefixes up to this length; more than the
+            prefix length.
+        description:
+          type: string
+          maxLength: 255
+      required:
+      - direction
+      - network
+    BgpPrefixDirectionEnum:
+      enum:
+      - in
+      - out
+      type: string
+      description: |-
+        * `in` - Accepted from the peers
+        * `out` - Advertised to the peers
+    BgpPrefixV3:
+      type: object
+      description: A prefix the Network's VDOM accepts from (in) or advertises to
+        (out) its BGP peers.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        network:
+          type: string
+          format: uuid
+          readOnly: true
+        direction:
+          allOf:
+          - $ref: '#/components/schemas/BgpPrefixDirectionEnum'
+          readOnly: true
+        prefix:
+          type: string
+          readOnly: true
+          description: Canonical CIDR (host bits cleared).
+        le:
+          type: integer
+          nullable: true
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        load_balancer_pool:
+          type: string
+          format: uuid
+          nullable: true
+          readOnly: true
+          description: Inbound only; null for staff CIDRs and every outbound row.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - description
+      - direction
+      - id
+      - le
+      - load_balancer_pool
+      - network
+      - prefix
+      - updated_at
     BindpointEnum:
       enum:
       - REQUEST
@@ -19313,6 +19648,12 @@ components:
           nullable: true
           description: 'A static DHCP lease change: the lease once its row exists
             (as the FortiGate runs it).'
+        bgp_prefix:
+          allOf:
+          - $ref: '#/components/schemas/BgpPrefixV3'
+          nullable: true
+          description: The BGP Prefix as saved, on POST and PATCH of a BGP Prefix;
+            null on DELETE and when polling the operation.
         steps:
           type: array
           items:
@@ -19328,6 +19669,7 @@ components:
           description: 'V2: what succeeded with a caveat, e.g. a FortiManager install
             that was deferred (ADR-0033).'
       required:
+      - bgp_prefix
       - dhcp_lease
       - dry_run
       - job_id
@@ -19894,6 +20236,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Audit'
+    PaginatedBgpPrefixV3List:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BgpPrefixV3'
     PaginatedCertificaterList:
       type: object
       required:
@@ -21748,6 +22113,21 @@ components:
           type: string
           description: Value of the attribute, can be anything.
           maxLength: 2048
+    PatchedBgpPrefixUpdateV3:
+      type: object
+      description: 'The fields of a BGP Prefix that change in place; any other field
+        answers 400.'
+      properties:
+        le:
+          type: integer
+          maximum: 32
+          minimum: 1
+          nullable: true
+          description: Also match longer prefixes up to this length; more than the
+            prefix length.
+        description:
+          type: string
+          maxLength: 255
     PatchedCertificater:
       type: object
       properties:
