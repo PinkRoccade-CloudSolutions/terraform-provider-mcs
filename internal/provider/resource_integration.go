@@ -11,10 +11,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -81,19 +83,27 @@ type integrationAPIModel struct {
 }
 
 // kubernetesEndpointAPIModel is the KubernetesEndpoint schema: the Kubernetes settings of a
-// vSphere integration.
+// vSphere or Proxmox integration. Which fields apply depends on the integration's subtype.
 type kubernetesEndpointAPIModel struct {
-	CredentialsKey  string `json:"credentials_key"`
-	ContentLibrary  string `json:"content_library"`
-	DataDiskMaxSize *int64 `json:"data_disk_max_size,omitempty"`
-	NodestorageStep *int64 `json:"nodestorage_step,omitempty"`
+	CredentialsKey      string `json:"credentials_key"`
+	ContentLibrary      string `json:"content_library"`
+	ImageStoreNode      string `json:"image_store_node"`
+	ImageStoreDatastore string `json:"image_store_datastore"`
+	Bridge              string `json:"bridge"`
+	Insecure            bool   `json:"insecure"`
+	DataDiskMaxSize     *int64 `json:"data_disk_max_size,omitempty"`
+	NodestorageStep     *int64 `json:"nodestorage_step,omitempty"`
 }
 
 var kubernetesEndpointAttrTypes = map[string]attr.Type{
-	"credentials_key":    types.StringType,
-	"content_library":    types.StringType,
-	"data_disk_max_size": types.Int64Type,
-	"nodestorage_step":   types.Int64Type,
+	"credentials_key":       types.StringType,
+	"content_library":       types.StringType,
+	"image_store_node":      types.StringType,
+	"image_store_datastore": types.StringType,
+	"bridge":                types.StringType,
+	"insecure":              types.BoolType,
+	"data_disk_max_size":    types.Int64Type,
+	"nodestorage_step":      types.Int64Type,
 }
 
 func kubernetesEndpointFromAPI(a *kubernetesEndpointAPIModel) types.Object {
@@ -101,10 +111,14 @@ func kubernetesEndpointFromAPI(a *kubernetesEndpointAPIModel) types.Object {
 		return types.ObjectNull(kubernetesEndpointAttrTypes)
 	}
 	return types.ObjectValueMust(kubernetesEndpointAttrTypes, map[string]attr.Value{
-		"credentials_key":    types.StringValue(a.CredentialsKey),
-		"content_library":    types.StringValue(a.ContentLibrary),
-		"data_disk_max_size": types.Int64PointerValue(a.DataDiskMaxSize),
-		"nodestorage_step":   types.Int64PointerValue(a.NodestorageStep),
+		"credentials_key":       types.StringValue(a.CredentialsKey),
+		"content_library":       types.StringValue(a.ContentLibrary),
+		"image_store_node":      types.StringValue(a.ImageStoreNode),
+		"image_store_datastore": types.StringValue(a.ImageStoreDatastore),
+		"bridge":                types.StringValue(a.Bridge),
+		"insecure":              types.BoolValue(a.Insecure),
+		"data_disk_max_size":    types.Int64PointerValue(a.DataDiskMaxSize),
+		"nodestorage_step":      types.Int64PointerValue(a.NodestorageStep),
 	})
 }
 
@@ -125,11 +139,19 @@ func kubernetesEndpointToAPI(o types.Object) *kubernetesEndpointAPIModel {
 		}
 		return nil
 	}
+	insecure := false
+	if v, ok := a["insecure"].(types.Bool); ok {
+		insecure = v.ValueBool()
+	}
 	return &kubernetesEndpointAPIModel{
-		CredentialsKey:  str("credentials_key"),
-		ContentLibrary:  str("content_library"),
-		DataDiskMaxSize: num("data_disk_max_size"),
-		NodestorageStep: num("nodestorage_step"),
+		CredentialsKey:      str("credentials_key"),
+		ContentLibrary:      str("content_library"),
+		ImageStoreNode:      str("image_store_node"),
+		ImageStoreDatastore: str("image_store_datastore"),
+		Bridge:              str("bridge"),
+		Insecure:            insecure,
+		DataDiskMaxSize:     num("data_disk_max_size"),
+		NodestorageStep:     num("nodestorage_step"),
 	}
 }
 
@@ -221,31 +243,37 @@ func NewIntegrationResource() resource.Resource {
 					PlanModifiers: []planmodifier.Map{mapplanmodifier.UseStateForUnknown()},
 				},
 				"kubernetes_endpoint": schema.SingleNestedAttribute{
-					Optional:    true,
-					Description: "Kubernetes endpoint settings of a vSphere integration. Removing it clears the settings.",
+					Optional: true,
+					Description: "Kubernetes endpoint settings of a vSphere or Proxmox integration; which fields apply depends on " +
+						"its `subtype`. Removing it clears the settings.",
 					Attributes: map[string]schema.Attribute{
 						"credentials_key": schema.StringAttribute{
 							Required:    true,
-							Description: "Key of the vCenter credentials in the Azure DevOps Library. Not a secret.",
+							Description: "Key of the endpoint credentials in the Azure DevOps Library. Not a secret.",
 							Validators:  []validator.String{stringvalidator.LengthBetween(1, 255)},
 						},
-						"content_library": schema.StringAttribute{
-							Required:    true,
-							Description: "vSphere Content Library with the node images.",
-							Validators:  []validator.String{stringvalidator.LengthBetween(1, 255)},
+						"content_library":       kubernetesEndpointString("vSphere: Content Library with the node images."),
+						"image_store_node":      kubernetesEndpointString("Proxmox: node the node image is uploaded through."),
+						"image_store_datastore": kubernetesEndpointString("Proxmox: shared storage that holds the node image, so every node sees it."),
+						"bridge":                kubernetesEndpointString("Proxmox: bridge the nodes' NIC is attached to, e.g. `vmbr0`."),
+						"insecure": schema.BoolAttribute{
+							Optional:    true,
+							Computed:    true,
+							Default:     booldefault.StaticBool(false),
+							Description: "Proxmox: skip verifying the API's TLS certificate (self-signed). Defaults to `false`.",
 						},
 						"data_disk_max_size": schema.Int64Attribute{
 							Optional:      true,
 							Computed:      true,
 							Description:   "Largest node storage disk (GB) on this endpoint; at least 500. Set by the API when omitted.",
-							Validators:    []validator.Int64{int64validator.Between(500, 4294967295)},
+							Validators:    []validator.Int64{int64validator.Between(500, 2147483647)},
 							PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 						},
 						"nodestorage_step": schema.Int64Attribute{
 							Optional:      true,
 							Computed:      true,
 							Description:   "Node storage sizes (GB) are a multiple of this. Set by the API when omitted.",
-							Validators:    []validator.Int64{int64validator.Between(1, 4294967295)},
+							Validators:    []validator.Int64{int64validator.Between(1, 2147483647)},
 							PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 						},
 					},
@@ -307,4 +335,16 @@ func configToAPI(m types.Map) *map[string]string {
 		out = map[string]string{}
 	}
 	return &out
+}
+
+// kubernetesEndpointString is an optional endpoint setting; MCS stores an empty string when it is
+// not set.
+func kubernetesEndpointString(desc string) schema.StringAttribute {
+	return schema.StringAttribute{
+		Optional:    true,
+		Computed:    true,
+		Default:     stringdefault.StaticString(""),
+		Description: desc + " Defaults to `\"\"`.",
+		Validators:  []validator.String{stringvalidator.LengthAtMost(255)},
+	}
 }

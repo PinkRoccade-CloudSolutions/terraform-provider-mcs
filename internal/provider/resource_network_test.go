@@ -55,6 +55,7 @@ type networkV3Mock struct {
 	bgpRefusalOnce bool // the next DELETE answers 409 bgp_peering_on: the teardown would leave BGP peering
 	goneAfter      int
 	lastPostBody   map[string]interface{}
+	patches        []map[string]interface{} // PATCH bodies, in order
 	// plannedDeployFails makes deploys of planned networks fail and roll back.
 	plannedDeployFails bool
 }
@@ -258,6 +259,26 @@ func (m *networkV3Mock) handleNetworks(w http.ResponseWriter, r *http.Request, b
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = fmt.Fprint(w, `{"detail":"Not found."}`)
 			return
+		}
+		_ = json.NewEncoder(w).Encode(n)
+	case http.MethodPatch:
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var req map[string]interface{}
+		_ = json.Unmarshal(body, &req)
+		m.patches = append(m.patches, req)
+		for k, v := range req {
+			if k != "description" && k != "customer" && k != "visible" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprintf(w, `{"%s":["Unknown field."]}`, k)
+				return
+			}
+			n[k] = v
+		}
+		if c, ok := req["customer"]; ok {
+			n["customer_name"] = fmt.Sprintf("Customer %v", c)
 		}
 		_ = json.NewEncoder(w).Encode(n)
 	case http.MethodDelete:
@@ -795,7 +816,7 @@ func TestAccNetworkResource_ImportAdoptsWithoutReplace(t *testing.T) {
 func TestAccNetworkResource_ChangeForcesReplace(t *testing.T) {
 	mock := newMockAPIServer()
 	defer mock.Close()
-	newNetworkV3Mock(mock)
+	nm := newNetworkV3Mock(mock)
 
 	addr := "mcs_network.test"
 	resource.UnitTest(t, resource.TestCase{
@@ -806,21 +827,41 @@ func TestAccNetworkResource_ChangeForcesReplace(t *testing.T) {
 				Check:  resource.TestCheckResourceAttr(addr, "id", "net-uuid-1"),
 			},
 			{
+				// The description changes in place (PATCH, no redeploy).
 				Config: networkResourceConfig(mock.URL(), `  description = "app tier"`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "id", "net-uuid-1"),
+					resource.TestCheckResourceAttr(addr, "description", "app tier"),
+					func(*terraform.State) error {
+						nm.mu.Lock()
+						defer nm.mu.Unlock()
+						if len(nm.patches) != 1 || fmt.Sprint(nm.patches[0]) != "map[description:app tier]" {
+							return fmt.Errorf("PATCH bodies = %v, want one with only the description", nm.patches)
+						}
+						return nil
+					},
+				),
+			},
+			{
+				// An identity field (the prefix length) still replaces the network.
+				Config: strings.Replace(networkResourceConfig(mock.URL(), `  description = "app tier"`), "bitmask         = 26", "bitmask         = 27", 1),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionDestroyBeforeCreate)},
 				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(addr, "id", "net-uuid-2"),
-					resource.TestCheckResourceAttr(addr, "description", "app tier"),
+					resource.TestCheckResourceAttr(addr, "ipv4_prefix", "10.20.0.0/27"),
 				),
 			},
 			{
 				// Changing only the timeouts is an in-place, API-free update.
-				Config: networkResourceConfig(mock.URL(), `  description = "app tier"
+				Config: strings.Replace(networkResourceConfig(mock.URL(), `  description = "app tier"
   timeouts {
     create = "45m"
-  }`),
+  }`), "bitmask         = 26", "bitmask         = 27", 1),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
 				},
@@ -1240,5 +1281,90 @@ data "mcs_network_placements" "prod" {
 				ExpectError: regexpMustCompile(`(?s)Error reading network placements.*404`),
 			},
 		},
+	})
+}
+
+// customer and visible are not part of the deploy: a configured value is set with a PATCH right
+// after the create, and changed in place afterwards.
+func TestAccNetworkResource_CustomerAndVisibleInPlace(t *testing.T) {
+	mock := newMockAPIServer()
+	defer mock.Close()
+	nm := newNetworkV3Mock(mock)
+
+	addr := "mcs_network.test"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProtoV6ProviderFactories(mock.URL()),
+		Steps: []resource.TestStep{
+			{
+				// Not configured: taken from the API, no PATCH.
+				Config: networkResourceConfig(mock.URL(), networkDescription),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "customer", "cust-1"),
+					resource.TestCheckResourceAttr(addr, "visible", "true"),
+					func(*terraform.State) error {
+						if got := countCalls(mock, http.MethodPatch, "/api/v3/networking/networks/"); got != 0 {
+							return fmt.Errorf("expected no PATCH, got %d", got)
+						}
+						return nil
+					},
+				),
+			},
+			{
+				Config: networkResourceConfig(mock.URL(), networkDescription+`
+  customer        = "cust-2"
+  visible         = false`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "id", "net-uuid-1"),
+					resource.TestCheckResourceAttr(addr, "customer", "cust-2"),
+					resource.TestCheckResourceAttr(addr, "customer_name", "Customer cust-2"),
+					resource.TestCheckResourceAttr(addr, "visible", "false"),
+					func(*terraform.State) error {
+						nm.mu.Lock()
+						defer nm.mu.Unlock()
+						if len(nm.patches) != 1 || fmt.Sprint(nm.patches[0]) != "map[customer:cust-2 visible:false]" {
+							return fmt.Errorf("PATCH bodies = %v, want one with customer and visible", nm.patches)
+						}
+						return nil
+					},
+				),
+			},
+			{
+				// Removed from the configuration: the values are kept, nothing is sent.
+				Config:             networkResourceConfig(mock.URL(), networkDescription),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: false,
+			},
+		},
+	})
+}
+
+func TestAccNetworkResource_CustomerOnCreate(t *testing.T) {
+	mock := newMockAPIServer()
+	defer mock.Close()
+	nm := newNetworkV3Mock(mock)
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProtoV6ProviderFactories(mock.URL()),
+		Steps: []resource.TestStep{{
+			Config: networkResourceConfig(mock.URL(), networkDescription+`
+  customer        = "cust-3"`),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr("mcs_network.test", "customer", "cust-3"),
+				func(*terraform.State) error {
+					nm.mu.Lock()
+					defer nm.mu.Unlock()
+					if _, sent := nm.lastPostBody["customer"]; sent {
+						return fmt.Errorf("the deploy body must not carry customer: %v", nm.lastPostBody)
+					}
+					if len(nm.patches) != 1 || fmt.Sprint(nm.patches[0]) != "map[customer:cust-3]" {
+						return fmt.Errorf("PATCH bodies = %v, want one with the customer", nm.patches)
+					}
+					return nil
+				},
+			),
+		}},
 	})
 }

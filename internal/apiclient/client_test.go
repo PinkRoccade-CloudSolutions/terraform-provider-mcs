@@ -51,6 +51,32 @@ func TestNewClient_InsecureTrue(t *testing.T) {
 // Authentication & headers
 // ---------------------------------------------------------------------------
 
+// Every request marks itself as coming from the Terraform provider (ADR-0044).
+func TestClient_SetsTerraformHeaders(t *testing.T) {
+	var managedBy, userAgent string
+	c, srv := testClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		managedBy, userAgent = r.Header.Get("X-MCS-Managed-By"), r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	if err := c.Get(context.Background(), "/api/x/", nil); err != nil {
+		t.Fatal(err)
+	}
+	if managedBy != "terraform" || userAgent != "terraform-provider-mcs/dev" {
+		t.Errorf("default headers: X-MCS-Managed-By=%q User-Agent=%q", managedBy, userAgent)
+	}
+
+	c.SetVersion("1.4.0")
+	if err := c.Delete(context.Background(), "/api/x/1/"); err != nil {
+		t.Fatal(err)
+	}
+	if managedBy != "terraform" || userAgent != "terraform-provider-mcs/1.4.0" {
+		t.Errorf("versioned headers: X-MCS-Managed-By=%q User-Agent=%q", managedBy, userAgent)
+	}
+}
+
 func TestClient_SetsAuthHeaders(t *testing.T) {
 	c, srv := testClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Token test-token" {

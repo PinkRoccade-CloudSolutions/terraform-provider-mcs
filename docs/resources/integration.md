@@ -43,15 +43,19 @@ resource "mcs_integration" "prtg" {
 | `secret_expire` | String | No       | Expiry timestamp of the credentials (RFC 3339). |
 | `platform_shared` | Bool | No     | Whether the integration is shared platform-wide with other tenants. Computed from the API when omitted. |
 | `config`        | Map of String | No | Extra integration settings as key/value pairs. Computed from the API when omitted; removing it keeps the stored settings, set `config = {}` to clear them. |
-| `kubernetes_endpoint` | Object | No | Kubernetes endpoint settings of a vSphere integration; see below. Removing it clears the settings. |
+| `kubernetes_endpoint` | Object | No | Kubernetes endpoint settings of a vSphere or Proxmox integration; see below. Which fields apply depends on the integration's `subtype`. Removing it clears the settings. |
 
 **`kubernetes_endpoint` attributes:**
 
 | Attribute            | Type   | Required | Description |
 |---------------------|--------|----------|-------------|
-| `credentials_key`    | String | **Yes**  | Key of the vCenter credentials in the Azure DevOps Library. Not a secret. |
-| `content_library`    | String | **Yes**  | vSphere Content Library with the node images. |
-| `data_disk_max_size` | Number | No       | Largest node storage disk (GB) on this endpoint; at least 500. Computed from the API when omitted. |
+| `credentials_key`    | String | **Yes**  | Key of the endpoint credentials in the Azure DevOps Library. Not a secret. |
+| `content_library`    | String | No       | vSphere: Content Library with the node images. Defaults to `""`. |
+| `image_store_node`   | String | No       | Proxmox: node the node image is uploaded through. Defaults to `""`. |
+| `image_store_datastore` | String | No    | Proxmox: shared storage that holds the node image, so every node sees it. Defaults to `""`. |
+| `bridge`             | String | No       | Proxmox: bridge the nodes' NIC is attached to, e.g. `vmbr0`. Defaults to `""`. |
+| `insecure`           | Bool   | No       | Proxmox: skip verifying the API's TLS certificate (self-signed). Defaults to `false`. |
+| `data_disk_max_size` | Number | No       | Largest node storage disk (GB) on this endpoint; at least 500, at most 2147483647. Computed from the API when omitted. |
 | `nodestorage_step`   | Number | No       | Node storage sizes (GB) are a multiple of this. Computed from the API when omitted. |
 
 ```hcl

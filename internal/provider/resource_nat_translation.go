@@ -120,7 +120,7 @@ func (r *NATTranslationResource) Metadata(_ context.Context, req resource.Metada
 }
 
 func (r *NATTranslationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
-	portValidators := []validator.Int64{int64validator.Between(0, 4294967295)}
+	portValidators := []validator.Int64{int64validator.Between(0, 2147483647)}
 
 	resp.Schema = schema.Schema{
 		Description: "Manages a NAT translation in MCS.",

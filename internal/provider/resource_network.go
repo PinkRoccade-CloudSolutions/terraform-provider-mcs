@@ -260,10 +260,9 @@ func (r *NetworkResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 				PlanModifiers: []planmodifier.Int64{replaceIfStateKnownInt64()},
 			},
 			"description": schema.StringAttribute{
-				Required:      true,
-				Description:   "What the network is for.",
-				Validators:    []validator.String{stringvalidator.LengthBetween(1, 4096)},
-				PlanModifiers: []planmodifier.String{replaceIfStateKnownString()},
+				Required:    true,
+				Description: "What the network is for. Changed in place.",
+				Validators:  []validator.String{stringvalidator.LengthBetween(1, 4096)},
 			},
 			"network_pool_id": schema.StringAttribute{
 				Optional:    true,
@@ -283,10 +282,17 @@ func (r *NetworkResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 				},
 				PlanModifiers: []planmodifier.String{replaceIfStateKnownString()},
 			},
-			"domain_id":                networkComputedInt64("Integer ID of the network's domain."),
-			"domain_name":              networkComputedString("Name of the network's domain."),
-			"domain_vdom_id":           networkComputedString("VDOM ID of the network's domain."),
-			"customer":                 networkComputedString("Customer that owns the network."),
+			"domain_id":      networkComputedInt64("Integer ID of the network's domain."),
+			"domain_name":    networkComputedString("Name of the network's domain."),
+			"domain_vdom_id": networkComputedString("VDOM ID of the network's domain."),
+			"customer": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "UUID of the customer that owns the network. Defaults to the domain's customer; set it to move " +
+					"the network to another customer you can access. Changed in place.",
+				Validators:    []validator.String{stringvalidator.LengthAtLeast(1)},
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
 			"customer_name":            networkComputedString("Name of the customer that owns the network."),
 			"type":                     networkComputedString("Interface type: `vlan`, `tunnel`, `lacp` or `physical`."),
 			"parent":                   networkComputedString("Parent LACP interface."),
@@ -300,7 +306,12 @@ func (r *NetworkResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 			"dhcp_server_netmask":      networkComputedString("DHCP server netmask."),
 			"dhcp_server_dns_servers":  networkComputedString("Comma-separated DNS servers handed out by the DHCP server."),
 			"dhcp_server_lease_time":   networkComputedInt64("DHCP lease time."),
-			"visible":                  networkComputedBool("Whether the interface is visible to end users."),
+			"visible": schema.BoolAttribute{
+				Optional:      true,
+				Computed:      true,
+				Description:   "Whether the network is visible to end users. Only MCS staff may change it. Changed in place.",
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
 			"deploy_flow": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -431,6 +442,22 @@ func (r *NetworkResource) ModifyPlan(ctx context.Context, req resource.ModifyPla
 	if !plan.DryRun.IsUnknown() && !plan.DryRun.ValueBool() {
 		plan.DryRunChanges = emptyDryRunChanges()
 	}
+	if !req.State.Raw.IsNull() {
+		var state NetworkResourceModel
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		// An in-place PATCH of the metadata moves updated_at, and a new customer its name.
+		customerChanges := known(plan.Customer) && !plan.Customer.Equal(state.Customer)
+		if customerChanges {
+			plan.CustomerName = types.StringUnknown()
+		}
+		if customerChanges || (known(plan.Description) && !plan.Description.Equal(state.Description)) ||
+			(known(plan.Visible) && !plan.Visible.Equal(state.Visible)) {
+			plan.UpdatedAt = types.StringUnknown()
+		}
+	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
 }
 
@@ -505,6 +532,23 @@ func networkFromAPI(m *NetworkResourceModel, api *networkV3APIModel) {
 	}
 }
 
+// networkMetadataPatch is the PATCH body that sets the configured description, customer and
+// visibility where they differ from the network as MCS has it; empty when nothing differs.
+// Unknown values (not configured: taken from the API) are left out.
+func networkMetadataPatch(description, customer types.String, visible types.Bool, current *networkV3APIModel) map[string]interface{} {
+	body := map[string]interface{}{}
+	if known(description) && description.ValueString() != current.Description {
+		body["description"] = description.ValueString()
+	}
+	if known(customer) && customer.ValueString() != derefString(current.Customer) {
+		body["customer"] = customer.ValueString()
+	}
+	if known(visible) && (current.Visible == nil || visible.ValueBool() != *current.Visible) {
+		body["visible"] = visible.ValueBool()
+	}
+	return body
+}
+
 func networkPath(id string) string {
 	return fmt.Sprintf("/api/v3/networking/networks/%s/", id)
 }
@@ -545,7 +589,8 @@ func (r *NetworkResource) Create(ctx context.Context, req resource.CreateRequest
 		return
 	}
 
-	description := plan.Description
+	// The configured values, before the API's overwrite them.
+	description, customer, visible := plan.Description, plan.Customer, plan.Visible
 	networkFromAPI(&plan, final.Network)
 	if waitErr != nil {
 		// The network row exists: keep it in state so Terraform marks it tainted instead of losing it.
@@ -563,6 +608,18 @@ func (r *NetworkResource) Create(ctx context.Context, req resource.CreateRequest
 		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 		resp.Diagnostics.AddError("Error reading network after create", err.Error())
 		return
+	}
+	// The create endpoint takes no customer or visibility: set what the configuration asks for.
+	if body := networkMetadataPatch(description, customer, visible, &fresh); len(body) > 0 {
+		if err := r.client.Patch(ctx, networkPath(plan.Id.ValueString()), body, &fresh); err != nil {
+			networkFromAPI(&plan, &fresh)
+			plan.Description = description
+			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+			resp.Diagnostics.AddError("Error changing network after create",
+				fmt.Sprintf("Network %s was deployed, but setting its customer or visibility failed; the next apply "+
+					"tries again.\n\n%s", plan.Id.ValueString(), err))
+			return
+		}
 	}
 	networkFromAPI(&plan, &fresh)
 	// Keep the configured description so the apply result matches the plan; a normalised value
@@ -659,7 +716,8 @@ func (r *NetworkResource) lookupDomainUuid(ctx context.Context, domainID *int64,
 	return types.StringNull()
 }
 
-// Update deploys a planned network when dry_run goes from true to false. Otherwise nothing has to
+// Update deploys a planned network when dry_run goes from true to false, and changes the
+// description, customer and visibility in place (PATCH, no redeploy). Otherwise nothing has to
 // change in MCS: the timeouts changed, or create-only arguments the API does not return (e.g.
 // after an import) are filled in from the configuration. Every other change forces replacement.
 func (r *NetworkResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -696,6 +754,13 @@ func (r *NetworkResource) Update(ctx context.Context, req resource.UpdateRequest
 	if err := r.client.Get(ctx, networkPath(id), &fresh); err != nil {
 		resp.Diagnostics.AddError("Error reading network after update", err.Error())
 		return
+	}
+	if body := networkMetadataPatch(plan.Description, plan.Customer, plan.Visible, &fresh); len(body) > 0 {
+		if err := r.client.Patch(ctx, networkPath(id), body, &fresh); err != nil {
+			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+			resp.Diagnostics.AddError("Error changing network", err.Error())
+			return
+		}
 	}
 	description := plan.Description
 	networkFromAPI(&plan, &fresh)

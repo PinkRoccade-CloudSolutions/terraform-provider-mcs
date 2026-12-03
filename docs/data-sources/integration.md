@@ -34,5 +34,5 @@ data "mcs_integration" "prtg" {
 | `platform_shared` | Bool | Computed          | Whether the integration is shared platform-wide with other tenants. |
 | `read_only`     | Bool   | Computed          | Whether the integration is read-only for the caller, e.g. a platform-shared integration of another tenant. |
 | `config`        | Map of String | Computed   | Extra integration settings as key/value pairs. |
-| `kubernetes_endpoint` | Object | Computed    | Kubernetes endpoint settings of a vSphere integration (`credentials_key`, `content_library`, `data_disk_max_size`, `nodestorage_step`); null when not set. |
+| `kubernetes_endpoint` | Object | Computed    | Kubernetes endpoint settings of a vSphere or Proxmox integration (`credentials_key`, `content_library`, `image_store_node`, `image_store_datastore`, `bridge`, `insecure`, `data_disk_max_size`, `nodestorage_step`); null when not set. |
 | `integrations`  | List   | Computed          | All integrations (populated when neither `name` nor `id` is set). |

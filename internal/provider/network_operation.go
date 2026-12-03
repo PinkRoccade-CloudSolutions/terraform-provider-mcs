@@ -19,7 +19,8 @@ var networkOperationPollInterval = 5 * time.Second
 // networkOperationAPIModel is a queued deploy, undeploy, DHCP or BGP change (NetworkOperation in
 // the v3 API). Network is filled in once the deploy has written the Network row; DhcpLease once a
 // static lease change has written the lease row. BgpPrefix is the BGP Prefix row a POST or PATCH
-// saved; MCS answers it on the write only (null when polling), so the poll keeps it.
+// saved: BGP Prefix writes answer a BgpPrefixOperation, a NetworkOperation with that row. Polling
+// the operation answers a plain NetworkOperation without it, so the poll keeps it.
 // Steps and Rollback are only filled in for V2 jobs.
 type networkOperationAPIModel struct {
 	JobID     int64                        `json:"job_id"`
@@ -96,7 +97,13 @@ func normalizedJobValue(v jobNestedString) string {
 }
 
 func (op *networkOperationAPIModel) state() networkOperationState {
-	status, result := normalizedJobValue(op.Status), normalizedJobValue(op.Result)
+	return jobOutcome(op.Status, op.Result)
+}
+
+// jobOutcome judges an MCS job from its status and result; the Kubernetes operations report
+// them the same way as the networking ones.
+func jobOutcome(statusValue, resultValue jobNestedString) networkOperationState {
+	status, result := normalizedJobValue(statusValue), normalizedJobValue(resultValue)
 	switch {
 	case networkOperationSuccessResults[result]:
 		return networkOperationSucceeded

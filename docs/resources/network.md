@@ -94,7 +94,9 @@ output "k8s_planned_changes" {
 | `domain_uuid`     | String | **Yes**  | UUID of the domain (VDOM) to attach the network to, e.g. `data.mcs_domain.x.uuid`. |
 | `product`         | String | **Yes**  | Product that owns the network; picks the PRODID band. One of `Algemeen`, `CareCTRL`, `Caress`, `CreAim`, `DMZ`, `Geniq - Planywhere`, `MyHealthOnline`, `NPQ`, `PQConnect`, `PRLG`, `Quarant`, `ValueCare`, `Windex` (see `mcs_network_products`). |
 | `bitmask`         | Number | **Yes**  | Prefix length of the network (24–29). |
-| `description`     | String | **Yes**  | What the network is for (max 4096 characters). |
+| `description`     | String | **Yes**  | What the network is for (max 4096 characters). Changed in place. |
+| `customer`        | String | No       | UUID of the customer that owns the network. Defaults to the domain's customer (read from MCS when not set); set it to move the network to another customer you can access. Changed in place. |
+| `visible`         | Bool   | No       | Whether the network is visible to end users. Read from MCS when not set. Only MCS staff may change it. Changed in place. |
 | `network_pool_id` | String | No       | UUID of the root network pool to allocate the prefix from. Conflicts with `prefix`. |
 | `prefix`          | String | No       | Explicit network address to use instead of allocating from a pool, e.g. `10.0.0.0`. Conflicts with `network_pool_id`. |
 | `deploy_flow`     | String | No       | `v1` (default) or `v2` (beta). Undeploy follows the same flow. |
@@ -105,7 +107,7 @@ output "k8s_planned_changes" {
 
 To manage the network's DHCP server and static leases, use `mcs_network_dhcp_server` and `mcs_network_dhcp_lease`; the `dhcp_server_*` attributes below are read-only. To manage BGP peering after create, use `mcs_network_bgp_peering`.
 
-All arguments except `timeouts` and `bgp_peering` force a new network when changed, apart from `dry_run` going from `true` to `false`, which deploys in place. Setting `placement`, `dry_run = true` or `bgp_peering = true` without `deploy_flow = "v2"` is rejected at plan time.
+`description`, `customer` and `visible` change in place: MCS updates the network record without a redeploy (nothing is pushed to the devices). The create request takes no customer or visibility, so when either is configured Terraform sets it right after the deploy. All other arguments except `timeouts` and `bgp_peering` force a new network when changed, apart from `dry_run` going from `true` to `false`, which deploys in place. Setting `placement`, `dry_run = true` or `bgp_peering = true` without `deploy_flow = "v2"` is rejected at plan time.
 
 **Read-only attributes:**
 
@@ -116,7 +118,6 @@ All arguments except `timeouts` and `bgp_peering` force a new network when chang
 | `domain_id`       | Number | Integer ID of the network's domain. |
 | `domain_name`     | String | Name of the network's domain. |
 | `domain_vdom_id`  | String | VDOM ID of the network's domain. |
-| `customer`        | String | Customer that owns the network. |
 | `customer_name`   | String | Name of the customer that owns the network. |
 | `type`            | String | Interface type: `vlan`, `tunnel`, `lacp` or `physical`. |
 | `parent`          | String | Parent LACP interface. |
@@ -130,7 +131,6 @@ All arguments except `timeouts` and `bgp_peering` force a new network when chang
 | `dhcp_server_netmask` | String | DHCP server netmask. |
 | `dhcp_server_dns_servers` | String | Comma-separated DNS servers handed out by the DHCP server. |
 | `dhcp_server_lease_time` | Number | DHCP lease time. |
-| `visible`         | Bool   | Whether the interface is visible to end users. |
 | `datacenters`     | List   | Datacenters the network was deployed to; each has `id` (Number) and `name` (String). |
 | `leftover_steps`  | List(String) | V2 only: steps whose configuration may still exist after a rollback or undeploy could not finish, in the order they still need reversing. |
 | `fortimanager_install_pending_since` | String | V2 only: since when the network's FortiManager objects wait for an install of the domain's policy package; null once the FortiGate runs them. |

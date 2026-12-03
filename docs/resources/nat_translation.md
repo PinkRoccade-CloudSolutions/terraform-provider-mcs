@@ -108,8 +108,8 @@ resource "mcs_nat_translation" "outbound" {
 | `customer`        | String | **Yes**  | Customer identifier. Changing it forces a new resource. |
 | `public_ip`       | String | No       | UUID of the public IP address. Removing it sends `null`. |
 | `interface`       | String | No       | UUID of the private interface. Removing it sends `null`. |
-| `public_port`     | Number | No       | Public port, 0–4294967295 (required for port forwarding). |
-| `private_port`    | Number | No       | Private port, 0–4294967295 (required for port forwarding). |
+| `public_port`     | Number | No       | Public port, 0–2147483647 (required for port forwarding). |
+| `private_port`    | Number | No       | Private port, 0–2147483647 (required for port forwarding). |
 | `protocol`        | String | No       | Protocol: `tcp`, `udp`, or `""`. |
 | `description`     | String | No       | Description of the NAT translation (max 255). |
 | `enabled`         | Bool   | No       | Whether the NAT translation is enabled. Defaults to `true` on create. |
