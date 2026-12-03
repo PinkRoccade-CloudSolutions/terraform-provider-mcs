@@ -1,21 +1,22 @@
 ---
 page_title: "Provider: MCS"
 description: |-
-  The MCS provider manages Mijn Cloud Solutions (MCS) resources: networking, firewalls, load balancing, secure ingress, DNS, VPN, monitoring and tenant administration.
+  The MCS provider manages Mijn Cloud Solutions (MCS) resources: networking, firewalls, load balancing, secure ingress, Kubernetes clusters, DNS, VPN, monitoring and tenant administration.
 ---
 
 # MCS Provider
 
-The MCS (Mijn Cloud Solutions) Terraform provider allows you to manage cloud infrastructure resources through the MCS API. It supports managing networking, firewalls, load balancing, secure ingress, DNS, virtual machines, VPN, monitoring, and tenant administration.
+The MCS (Mijn Cloud Solutions) Terraform provider allows you to manage cloud infrastructure resources through the MCS API. It supports managing networking, firewalls, load balancing, secure ingress, Kubernetes clusters, DNS, virtual machines, VPN, monitoring, and tenant administration.
 
 Every resource and data source has its own page in the navigation, with a usage example, the full argument and attribute reference and, for resources, import instructions. They are grouped by area:
 
 - **Tenant & Customer Management:** contacts, customers, quota profiles, integrations
-- **Networking:** networks, DHCP servers and static DHCP leases, BGP peering, network and IP pools, public IP addresses, NAT translations, site-to-site VPNs, load balancer pools
+- **Networking:** networks, DHCP servers and static DHCP leases, BGP peering and BGP prefixes, network and IP pools, public IP addresses, NAT translations, site-to-site VPNs, load balancer pools
 - **Secure Ingress:** secure ingress firewalls, ingress clusters, routes
 - **Firewall:** firewalls, objects, object groups, services, service groups, rules, commits (make staged changes live)
 - **Load Balancing:** applications, certificates, monitors, service groups, virtual servers, content switching and rewrite actions/policies
 - **Monitoring, DNS and Deny/Block Lists:** IP monitors, DNS domains and entries, IP and domain block lists
+- **Kubernetes:** clusters, node pools, access bindings, releases and lifecycle settings; data sources for clusters, releases, upgrade targets, node sizes and virtual datacenter capacity
 - **Compute:** virtual machines, disks, interfaces, virtual datacenters and jobs (data sources only)
 
 ## Provider Configuration
