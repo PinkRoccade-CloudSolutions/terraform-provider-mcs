@@ -59,6 +59,7 @@ Most resources are imported by their MCS `id`. A few use a different ID:
 | `mcs_firewall_object`, `mcs_firewall_object_group`, `mcs_firewall_service`, `mcs_firewall_service_group` | `<domain>/<name>` |
 | `mcs_firewall_rule` | `<domain>/<policyid>` |
 | `mcs_dns_entry` | `<domain_uuid>/<name>/<type>/<content>` |
+| `mcs_kubernetes_lifecycle_settings` | `lifecycle-settings` |
 
 After importing, run `terraform plan`. If it shows changes, update your configuration to match the imported object. The Import section of each resource page in [`docs/resources/`](./docs/resources) gives the exact ID format and an example.
 
