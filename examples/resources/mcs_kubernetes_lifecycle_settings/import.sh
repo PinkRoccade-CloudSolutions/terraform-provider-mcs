@@ -1,0 +1,1 @@
+terraform import mcs_kubernetes_lifecycle_settings.this lifecycle-settings

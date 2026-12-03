@@ -300,8 +300,8 @@ func bgpPeeringConflictMessage(networkID string, err error) string {
 	return fmt.Sprintf("MCS refused to switch BGP peering off for network %s: %s\n\n"+
 		"MCS keeps BGP peering on while a Kubernetes cluster that has not been destroyed uses the network, "+
 		"and refuses changes while the network is not active or a deploy or teardown of it is queued. "+
-		"Destroy the clusters first (make the cluster depend on this resource so Terraform destroys it "+
-		"before the peering), or wait for the running job, then apply again.", networkID, reason)
+		"Destroy the clusters first (make the `mcs_kubernetes_cluster` depend on this resource so Terraform "+
+		"destroys it before the peering), or wait for the running job, then apply again.", networkID, reason)
 }
 
 func (r *NetworkBgpPeeringResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {

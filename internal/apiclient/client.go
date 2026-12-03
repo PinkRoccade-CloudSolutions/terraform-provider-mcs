@@ -25,9 +25,18 @@ const (
 	requestTimeout = 60 * time.Second
 )
 
+// Every request carries ManagedByHeader so MCS knows it comes from the Terraform provider: a
+// Kubernetes cluster Terraform manages refuses changes from anywhere else (ADR-0044).
+const (
+	ManagedByHeader    = "X-MCS-Managed-By"
+	ManagedByTerraform = "terraform"
+	userAgentPrefix    = "terraform-provider-mcs/"
+)
+
 type Client struct {
 	baseURL    string
 	token      string
+	userAgent  string
 	httpClient *http.Client
 }
 
@@ -45,13 +54,23 @@ func NewClient(baseURL, token string, insecure bool) *Client {
 	}
 
 	return &Client{
-		baseURL: baseURL,
-		token:   token,
+		baseURL:   baseURL,
+		token:     token,
+		userAgent: userAgentPrefix + "dev",
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   requestTimeout,
 		},
 	}
+}
+
+// SetVersion sets the provider version sent in the User-Agent header
+// (terraform-provider-mcs/<version>).
+func (c *Client) SetVersion(version string) {
+	if version == "" {
+		version = "dev"
+	}
+	c.userAgent = userAgentPrefix + version
 }
 
 func (c *Client) Get(ctx context.Context, path string, result interface{}) error {
@@ -236,6 +255,8 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 		req.Header.Set("Authorization", "Token "+c.token)
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", c.userAgent)
+		req.Header.Set(ManagedByHeader, ManagedByTerraform)
 
 		tflog.Debug(ctx, "MCS API request", map[string]interface{}{
 			"method": method,

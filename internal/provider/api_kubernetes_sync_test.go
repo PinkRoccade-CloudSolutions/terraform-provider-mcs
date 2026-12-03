@@ -165,6 +165,34 @@ resource "mcs_integration" "test" {
 				),
 			},
 			{
+				// A Proxmox endpoint: no content library, the image store and bridge instead.
+				Config: providerConfigBlock(mock.URL()) + `
+resource "mcs_integration" "test" {
+  name    = "vcenter01"
+  type_id = 3
+  baseurl = "https://vcenter01.example.org"
+  kubernetes_endpoint = {
+    credentials_key       = "pve01-k8s"
+    image_store_node      = "pve01"
+    image_store_datastore = "cephfs"
+    bridge                = "vmbr0"
+    insecure              = true
+  }
+}`,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "kubernetes_endpoint.content_library", ""),
+					resource.TestCheckResourceAttr(addr, "kubernetes_endpoint.image_store_node", "pve01"),
+					resource.TestCheckResourceAttr(addr, "kubernetes_endpoint.image_store_datastore", "cephfs"),
+					resource.TestCheckResourceAttr(addr, "kubernetes_endpoint.bridge", "vmbr0"),
+					resource.TestCheckResourceAttr(addr, "kubernetes_endpoint.insecure", "true"),
+					store.checkStored("kubernetes_endpoint", map[string]interface{}{
+						"credentials_key": "pve01-k8s", "content_library": "", "image_store_node": "pve01",
+						"image_store_datastore": "cephfs", "bridge": "vmbr0", "insecure": true,
+						"data_disk_max_size": float64(1000), "nodestorage_step": float64(50),
+					}),
+				),
+			},
+			{
 				// Removing the block clears the endpoint: the update sends an explicit null.
 				Config: providerConfigBlock(mock.URL()) + `
 resource "mcs_integration" "test" {

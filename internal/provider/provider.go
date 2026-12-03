@@ -87,6 +87,7 @@ func (p *MCSProvider) Configure(ctx context.Context, req provider.ConfigureReque
 	}
 
 	client := apiclient.NewClient(host, token, insecure)
+	client.SetVersion(p.version)
 	resp.DataSourceData = client
 	resp.ResourceData = client
 }
@@ -116,6 +117,11 @@ func (p *MCSProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewIntegrationResource,
 		NewIntegrationTypeResource,
 		NewIPPoolResource,
+		NewKubernetesAccessBindingResource,
+		NewKubernetesClusterResource,
+		NewKubernetesLifecycleSettingsResource,
+		NewKubernetesNodePoolResource,
+		NewKubernetesReleaseResource,
 		NewLbMonitorResource,
 		NewLbServicegroupResource,
 		NewLbServicegroupMemberResource,
@@ -162,6 +168,12 @@ func (p *MCSProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		NewInterfaceDataSource,
 		NewIPPoolDataSource,
 		NewJobDataSource,
+		NewKubernetesClusterDataSource,
+		NewKubernetesLifecycleSettingsDataSource,
+		NewKubernetesNodeSizesDataSource,
+		NewKubernetesReleasesDataSource,
+		NewKubernetesUpgradeTargetsDataSource,
+		NewKubernetesVdcCapacityDataSource,
 		NewLbMonitorDataSource,
 		NewLbServicegroupDataSource,
 		NewLbServicegroupMemberDataSource,

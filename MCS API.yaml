@@ -367,6 +367,13 @@ paths:
         schema:
           type: integer
       - in: query
+        name: pending_activation
+        schema:
+          type: boolean
+        description: 'Only active users without any group: accounts that signed in
+          but still await activation by an administrator (GAP-11). Service accounts
+          are left out.'
+      - in: query
         name: scope
         schema:
           type: string
@@ -7519,6 +7526,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/FirewallObject'
           description: ''
+  /api/networking/domain/{domain}/pending-changes/:
+    get:
+      operationId: networking_domain_pending_changes_retrieve
+      description: |-
+        Pending (not yet installed) changes for a domain.
+
+        ``GET /api/networking/domain/{VDOM-x}/pending-changes/`` returns:
+
+        - ``direct``: direct changes already in FortiManager but not committed
+          (installed) to the firewall, with before/after snapshots;
+        - ``requests``: only for users *without* ``firewall.direct_management``:
+          change requests for the domain that are submitted but not deployed
+          (Approving / Approved / Deploying, from every user) plus the caller's
+          own draft.  Users with direct management get an empty list: a commit
+          does not install requests that still wait for approval;
+        - ``commit_job``: the queued/running policy install for the domain, if any.
+
+        Readable by everyone who may read the domain's rules.
+      parameters:
+      - in: path
+        name: domain
+        schema:
+          type: string
+          pattern: ^.+$
+        required: true
+      tags:
+      - networking
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/networking/domain/{domain}/rules/:
     get:
       operationId: networking_domain_rules_list
@@ -10350,8 +10396,9 @@ paths:
   /api/secureingress/ingresscluster/{id}/upstream-kubernetes-targets/:
     get:
       operationId: secureingress_ingresscluster_upstream_kubernetes_targets_retrieve
-      description: Kubernetes clusters a route on this cluster may point at, with
-        their Load Balancer Pool.
+      description: |-
+        Kubernetes clusters a route on this cluster may point at, with their Load Balancer Pool
+        and the IPs in it that routes already proxy to.
       parameters:
       - in: path
         name: id
@@ -13734,11 +13781,1110 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v3/kubernetes/access-bindings/:
+    get:
+      operationId: v3_kubernetes_access_bindings_list
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: group
+        schema:
+          type: integer
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: role
+        schema:
+          type: string
+          enum:
+          - admin
+          - cluster-admin
+          - edit
+          - view
+        description: |-
+          * `view` - View
+          * `edit` - Edit
+          * `admin` - Admin
+          * `cluster-admin` - Cluster admin
+      - in: query
+        name: user
+        schema:
+          type: integer
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAccessBindingList'
+          description: ''
+    post:
+      operationId: v3_kubernetes_access_bindings_create
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessBinding'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AccessBinding'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AccessBinding'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessBinding'
+          description: ''
+        '409':
+          description: The cluster is managed by Terraform and the request is not
+            from Terraform (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/access-bindings/{id}/:
+    get:
+      operationId: v3_kubernetes_access_bindings_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessBinding'
+          description: ''
+    patch:
+      operationId: v3_kubernetes_access_bindings_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAccessBinding'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAccessBinding'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAccessBinding'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessBinding'
+          description: ''
+        '409':
+          description: The cluster is managed by Terraform and the request is not
+            from Terraform (code managed_by_terraform, ADR-0044)
+    delete:
+      operationId: v3_kubernetes_access_bindings_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+        '409':
+          description: The cluster is managed by Terraform and the request is not
+            from Terraform (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/callbacks/cluster-status/:
+    post:
+      operationId: v3_kubernetes_callbacks_cluster_status_create
+      description: |-
+        The deploy pipeline reports the finished cluster. PLACEHOLDER contract (ADR-0022).
+
+        Authenticated as an MCS service account holding
+        ``kubernetes_clusters.report_status``; no cluster secret ever has to live in
+        the values file or the repository.
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterStatusReport'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ClusterStatusReport'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ClusterStatusReport'
+        required: true
+      security:
+      - tokenAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          description: No response body
+        '400':
+          description: No response body
+        '404':
+          description: No response body
+        '409':
+          description: No response body
+  /api/v3/kubernetes/clusters/:
+    get:
+      operationId: v3_kubernetes_clusters_list
+      parameters:
+      - in: query
+        name: customer
+        schema:
+          type: string
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: name
+        schema:
+          type: string
+      - in: query
+        name: name__icontains
+        schema:
+          type: string
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: state
+        schema:
+          type: string
+          enum:
+          - deleting
+          - deploying
+          - error
+          - pending
+          - ready
+          - updating
+        description: |-
+          * `pending` - Pending
+          * `deploying` - Deploying
+          * `ready` - Ready
+          * `updating` - Updating
+          * `deleting` - Deleting
+          * `error` - Error
+      - in: query
+        name: state__in
+        schema:
+          type: array
+          items:
+            type: string
+        description: Multiple values may be separated by commas.
+        explode: false
+        style: form
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedKubernetesClusterList'
+          description: ''
+    post:
+      operationId: v3_kubernetes_clusters_create
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KubernetesClusterCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/KubernetesClusterCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/KubernetesClusterCreate'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/clusters/{id}/:
+    get:
+      operationId: v3_kubernetes_clusters_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KubernetesCluster'
+          description: ''
+    patch:
+      operationId: v3_kubernetes_clusters_partial_update
+      description: Changing proxy_enabled, tags, load_balancer_ip_pool or load_balancer_prefix_length
+        re-runs the deploy pipeline and answers 202; a change of only the description
+        or the Update Policy answers 200. For a changed pool choice Terraform cuts
+        the new Load Balancer Pool and deletes the old one, and the pipeline reports
+        the new pool (ADR-0043 §5). Only staff may change the pool choice while the
+        latest Cluster Upgrade failed (403).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedKubernetesClusterUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedKubernetesClusterUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedKubernetesClusterUpdate'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KubernetesCluster'
+          description: ''
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+        '403':
+          description: No change permission, or a Load Balancer Pool change while
+            the latest Cluster Upgrade failed and the caller is not staff
+    delete:
+      operationId: v3_kubernetes_clusters_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/clusters/{id}/kubeconfig/:
+    post:
+      operationId: v3_kubernetes_clusters_kubeconfig_create
+      description: Mint a personal kubectl credential and return a kubeconfig. The
+        token is shown once.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Kubeconfig'
+          description: ''
+        '403':
+          description: No proxy access
+  /api/v3/kubernetes/clusters/{id}/retry/:
+    post:
+      operationId: v3_kubernetes_clusters_retry_create
+      description: Re-run the deploy pipeline for a cluster whose last change failed.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/clusters/{id}/upgrade-targets/:
+    get:
+      operationId: v3_kubernetes_clusters_upgrade_targets_list
+      description: |-
+        The releases the caller may upgrade the cluster to now, newest first.
+
+        Available or Recommended, newer, no minor skipped. Staff also get what only
+        a forced upgrade may pick (any newer release not End of Life), marked
+        ``requires_force``.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UpgradeTarget'
+          description: ''
+  /api/v3/kubernetes/clusters/{id}/upgrades/:
+    get:
+      operationId: v3_kubernetes_clusters_upgrades_list
+      description: |-
+        The cluster's Cluster Upgrades, newest first; POST is Upgrade now (ADR-0038).
+
+        Upgrade now needs change permission on clusters. The Target Release must be
+        an allowed target (see upgrade-targets); staff may ``force`` any newer
+        release that is not End of Life, whatever the Update Policy.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedClusterUpgradeList'
+          description: ''
+    post:
+      operationId: v3_kubernetes_clusters_upgrades_create
+      description: |-
+        The cluster's Cluster Upgrades, newest first; POST is Upgrade now (ADR-0038).
+
+        Upgrade now needs change permission on clusters. The Target Release must be
+        an allowed target (see upgrade-targets); staff may ``force`` any newer
+        release that is not End of Life, whatever the Update Policy.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterUpgradeCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ClusterUpgradeCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ClusterUpgradeCreate'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+        '403':
+          description: No change permission, force without staff, or the last upgrade
+            failed and the caller is not staff
+  /api/v3/kubernetes/lifecycle-settings/:
+    get:
+      operationId: v3_kubernetes_lifecycle_settings_retrieve
+      description: 'The MCS-wide Lifecycle Settings: every signed-in user reads them
+        (the wizard needs the bounds), staff change them.'
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleSettings'
+          description: ''
+    put:
+      operationId: v3_kubernetes_lifecycle_settings_update
+      description: 'The MCS-wide Lifecycle Settings: every signed-in user reads them
+        (the wizard needs the bounds), staff change them.'
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleSettings'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LifecycleSettings'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LifecycleSettings'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleSettings'
+          description: ''
+  /api/v3/kubernetes/node-pools/:
+    get:
+      operationId: v3_kubernetes_node_pools_list
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: name
+        schema:
+          type: string
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNodePoolList'
+          description: ''
+    post:
+      operationId: v3_kubernetes_node_pools_create
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodePoolCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/NodePoolCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/NodePoolCreate'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/node-pools/{id}/:
+    get:
+      operationId: v3_kubernetes_node_pools_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodePool'
+          description: ''
+    patch:
+      operationId: v3_kubernetes_node_pools_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedNodePoolUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedNodePoolUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedNodePoolUpdate'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+    delete:
+      operationId: v3_kubernetes_node_pools_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/node-sizes/:
+    get:
+      operationId: v3_kubernetes_node_sizes_retrieve
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeSizes'
+          description: ''
+  /api/v3/kubernetes/operations/{job_id}/:
+    get:
+      operationId: v3_kubernetes_operations_retrieve
+      parameters:
+      - in: path
+        name: job_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '404':
+          description: Not found
+  /api/v3/kubernetes/proxy-tokens/:
+    get:
+      operationId: v3_kubernetes_proxy_tokens_list
+      description: The caller's own kubectl credentials; nobody lists anyone else's.
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: revoked
+        schema:
+          type: boolean
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProxyTokenList'
+          description: ''
+  /api/v3/kubernetes/proxy-tokens/{id}/:
+    delete:
+      operationId: v3_kubernetes_proxy_tokens_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v3/kubernetes/releases/:
+    get:
+      operationId: v3_kubernetes_releases_list
+      description: |-
+        The Talos + Kubernetes releases, newest version first, with their Release Lifecycle State (ADR-0038).
+
+        Staff see and manage every release. Others see the releases offered for new
+        clusters (Available, Recommended) and the ones their clusters run.
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KubernetesRelease'
+          description: ''
+    post:
+      operationId: v3_kubernetes_releases_create
+      description: |-
+        The Talos + Kubernetes releases, newest version first, with their Release Lifecycle State (ADR-0038).
+
+        Staff see and manage every release. Others see the releases offered for new
+        clusters (Available, Recommended) and the ones their clusters run.
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KubernetesRelease'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/KubernetesRelease'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/KubernetesRelease'
+        required: true
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KubernetesRelease'
+          description: ''
+  /api/v3/kubernetes/releases/{id}/:
+    get:
+      operationId: v3_kubernetes_releases_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KubernetesRelease'
+          description: ''
+    patch:
+      operationId: v3_kubernetes_releases_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedKubernetesRelease'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedKubernetesRelease'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedKubernetesRelease'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KubernetesRelease'
+          description: ''
+    delete:
+      operationId: v3_kubernetes_releases_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v3/kubernetes/vdc-capacity/:
+    get:
+      operationId: v3_kubernetes_vdc_capacity_list
+      description: |-
+        Virtual Datacenters the caller can build clusters in, with what is still free.
+
+        ``domain`` says per VDC of every customer the caller can reach whether a
+        cluster in that Domain can use it (``eligible``) and, if not, why
+        (``reasons``); usable VDCs come first. ``cluster`` does the same for a
+        Node Pool of an existing cluster, judged against that cluster's network;
+        the VDCs it spans are always included.
+      parameters:
+      - in: query
+        name: cluster
+        schema:
+          type: string
+        description: 'Kubernetes Cluster UUID: judge the VDCs for a new Node Pool
+          of that cluster. Replaces domain and network.'
+      - in: query
+        name: customer
+        schema:
+          type: string
+      - in: query
+        name: domain
+        schema:
+          type: string
+        description: Domain UUID
+      - in: query
+        name: network
+        schema:
+          type: string
+        description: 'Id of an existing Network in the Domain: judge the VDCs against
+          its Datacenters instead of a new one.'
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VdcCapacity'
+          description: ''
   /api/v3/networking/bgp-prefixes/:
     get:
       operationId: v3_networking_bgp_prefixes_list
       description: |-
-        GET  /api/v3/networking/bgp-prefixes/   BGP Prefixes in the caller's tenant.
+        GET  /api/v3/networking/bgp-prefixes/   BGP Prefixes on Networks of Customers the caller can access.
         POST /api/v3/networking/bgp-prefixes/   Add one to a Network with BGP peering on; answers 202.
       parameters:
       - in: query
@@ -13748,6 +14894,9 @@ paths:
           enum:
           - in
           - out
+        description: |-
+          * `in` - Inbound
+          * `out` - Outbound
       - name: limit
         required: false
         in: query
@@ -13765,12 +14914,11 @@ paths:
         description: The initial index from which to return the results.
         schema:
           type: integer
-      - name: ordering
-        required: false
-        in: query
-        description: Which field to use when ordering the results.
+      - in: query
+        name: search
         schema:
           type: string
+        description: Search
       tags:
       - v3/networking
       security:
@@ -13787,7 +14935,7 @@ paths:
     post:
       operationId: v3_networking_bgp_prefixes_create
       description: |-
-        GET  /api/v3/networking/bgp-prefixes/   BGP Prefixes in the caller's tenant.
+        GET  /api/v3/networking/bgp-prefixes/   BGP Prefixes on Networks of Customers the caller can access.
         POST /api/v3/networking/bgp-prefixes/   Add one to a Network with BGP peering on; answers 202.
       tags:
       - v3/networking
@@ -13802,6 +14950,7 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/BgpPrefixCreateV3'
+        required: true
       security:
       - cookieAuth: []
       - basicAuth: []
@@ -13811,25 +14960,26 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NetworkOperation'
+                $ref: '#/components/schemas/BgpPrefixOperation'
           description: ''
         '400':
-          description: Validation error (including a Network the caller cannot access)
+          description: Validation error
         '403':
           description: networking.change_network required
         '409':
-          description: 'BGP peering is off on the Network (code: bgp_peering_off),
-            or the Network has no Domain, is not active, has a deploy or teardown
-            queued or running, or its firewall has no BGP driver'
+          description: BGP peering is off (code bgp_peering_off), the Network has
+            no Domain or is not active, a deploy or teardown of it is queued, its
+            firewall's device type has no BGP driver, or that driver lacks a capability
+            the write needs (code bgp_capability_missing)
   /api/v3/networking/bgp-prefixes/{id}/:
     get:
       operationId: v3_networking_bgp_prefixes_retrieve
       description: |-
         GET    /api/v3/networking/bgp-prefixes/<id>/
-        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change le or description; answers 202.
-        DELETE /api/v3/networking/bgp-prefixes/<id>/   Removes the row, frees its pool; answers 202.
+        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change ``le`` or description; answers 202.
+        DELETE /api/v3/networking/bgp-prefixes/<id>/   Answers 202; frees its Load Balancer Pool.
 
-        network, direction, prefix and load_balancer_pool are fixed (Terraform: replace).
+        Network, direction, prefix and pool never change (Terraform: replace).
       parameters:
       - in: path
         name: id
@@ -13850,16 +15000,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/BgpPrefixV3'
           description: ''
-        '404':
-          description: Not found
     patch:
       operationId: v3_networking_bgp_prefixes_partial_update
       description: |-
         GET    /api/v3/networking/bgp-prefixes/<id>/
-        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change le or description; answers 202.
-        DELETE /api/v3/networking/bgp-prefixes/<id>/   Removes the row, frees its pool; answers 202.
+        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change ``le`` or description; answers 202.
+        DELETE /api/v3/networking/bgp-prefixes/<id>/   Answers 202; frees its Load Balancer Pool.
 
-        network, direction, prefix and load_balancer_pool are fixed (Terraform: replace).
+        Network, direction, prefix and pool never change (Terraform: replace).
       parameters:
       - in: path
         name: id
@@ -13889,26 +15037,27 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NetworkOperation'
+                $ref: '#/components/schemas/BgpPrefixOperation'
           description: ''
         '400':
-          description: Validation error, or an attempt to change a fixed field
+          description: Validation error
         '403':
           description: networking.change_network required
+        '409':
+          description: BGP peering is off (code bgp_peering_off), the Network has
+            no Domain or is not active, a deploy or teardown of it is queued, its
+            firewall's device type has no BGP driver, or that driver lacks a capability
+            the write needs (code bgp_capability_missing)
         '404':
           description: Not found
-        '409':
-          description: 'BGP peering is off on the Network (code: bgp_peering_off),
-            or the Network has no Domain, is not active, has a deploy or teardown
-            queued or running, or its firewall has no BGP driver'
     delete:
       operationId: v3_networking_bgp_prefixes_destroy
       description: |-
         GET    /api/v3/networking/bgp-prefixes/<id>/
-        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change le or description; answers 202.
-        DELETE /api/v3/networking/bgp-prefixes/<id>/   Removes the row, frees its pool; answers 202.
+        PATCH  /api/v3/networking/bgp-prefixes/<id>/   Change ``le`` or description; answers 202.
+        DELETE /api/v3/networking/bgp-prefixes/<id>/   Answers 202; frees its Load Balancer Pool.
 
-        network, direction, prefix and load_balancer_pool are fixed (Terraform: replace).
+        Network, direction, prefix and pool never change (Terraform: replace).
       parameters:
       - in: path
         name: id
@@ -13927,16 +15076,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NetworkOperation'
+                $ref: '#/components/schemas/BgpPrefixOperation'
           description: ''
+        '400':
+          description: Validation error
         '403':
           description: networking.change_network required
+        '409':
+          description: BGP peering is off (code bgp_peering_off), the Network has
+            no Domain or is not active, a deploy or teardown of it is queued, its
+            firewall's device type has no BGP driver, or that driver lacks a capability
+            the write needs (code bgp_capability_missing)
         '404':
           description: Not found
-        '409':
-          description: 'BGP peering is off on the Network (code: bgp_peering_off),
-            or the Network has no Domain, is not active, has a deploy or teardown
-            queued or running, or its firewall has no BGP driver'
   /api/v3/networking/dhcp-leases/:
     get:
       operationId: v3_networking_dhcp_leases_list
@@ -14357,6 +15509,7 @@ paths:
       operationId: v3_networking_networks_retrieve
       description: |-
         GET    /api/v3/networking/networks/<id>/   Retrieve one Network.
+        PATCH  /api/v3/networking/networks/<id>/   Change description, customer or (staff) visibility.
         DELETE /api/v3/networking/networks/<id>/   Queue a teardown; answers 202.
       parameters:
       - in: path
@@ -14378,10 +15531,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/NetworkV3'
           description: ''
+    patch:
+      operationId: v3_networking_networks_partial_update
+      description: |-
+        GET    /api/v3/networking/networks/<id>/   Retrieve one Network.
+        PATCH  /api/v3/networking/networks/<id>/   Change description, customer or (staff) visibility.
+        DELETE /api/v3/networking/networks/<id>/   Queue a teardown; answers 202.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/networking
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedNetworkUpdateV3'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedNetworkUpdateV3'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedNetworkUpdateV3'
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkV3'
+          description: ''
+        '400':
+          description: Validation error
+        '403':
+          description: networking.change_network required
+        '404':
+          description: Not found
     delete:
       operationId: v3_networking_networks_destroy
       description: |-
         GET    /api/v3/networking/networks/<id>/   Retrieve one Network.
+        PATCH  /api/v3/networking/networks/<id>/   Change description, customer or (staff) visibility.
         DELETE /api/v3/networking/networks/<id>/   Queue a teardown; answers 202.
       parameters:
       - in: path
@@ -14408,9 +15605,10 @@ paths:
         '404':
           description: Not found
         '409':
-          description: Nothing to tear down, a teardown or the deploy of this planned
-            Network is already queued or running, or the Network is deploying, rolling
-            back or undeploying
+          description: 'Nothing to tear down, a teardown or the deploy of this planned
+            Network is already queued or running, the Network is deploying, rolling
+            back or undeploying, or its BGP peering is on and the teardown would leave
+            it on the FortiGate (code bgp_peering_on: switch it off first)'
   /api/v3/networking/networks/{id}/bgp-peering/:
     get:
       operationId: v3_networking_networks_bgp_peering_retrieve
@@ -14510,9 +15708,9 @@ paths:
         '404':
           description: Not found
         '409':
-          description: 'The Network has no Domain, is not active, a deploy or teardown
+          description: The Network has no Domain, is not active, a deploy or teardown
             of it is queued, a Kubernetes Cluster that has not been destroyed uses
-            it, or it has BGP Prefixes (code: bgp_prefixes_exist, with bgp_prefixes)'
+            it, or it has BGP Prefixes (code bgp_prefixes_exist)
   /api/v3/networking/networks/{id}/deploy/:
     post:
       operationId: v3_networking_networks_deploy_create
@@ -14709,7 +15907,8 @@ paths:
         name: kind
         schema:
           type: string
-        description: Filter by derived kind (Rule, Group, DBL, Combined, Empty)
+        description: Filter by derived kind (Rule, Group, DBL, Object, Acceptance,
+          Combined, Empty)
       - in: query
         name: limit
         schema:
@@ -15345,6 +16544,60 @@ paths:
           description: No response body
 components:
   schemas:
+    AccessBinding:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        cluster:
+          type: string
+          format: uuid
+          description: UUID of the Kubernetes Cluster.
+        user:
+          type: integer
+          nullable: true
+          description: MCS user id. Exactly one of user or group.
+        username:
+          type: string
+          readOnly: true
+        group:
+          type: integer
+          nullable: true
+          description: MCS group id. Exactly one of user or group.
+        group_name:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        namespace:
+          type: string
+          description: Namespace to limit the role to; empty for cluster-wide.
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+        impersonation_group:
+          type: string
+          readOnly: true
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+        updated_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was last updated
+      required:
+      - cluster
+      - created_at_timestamp
+      - group_name
+      - id
+      - impersonation_group
+      - role
+      - updated_at_timestamp
+      - username
     Alert:
       type: object
       properties:
@@ -15744,35 +16997,6 @@ components:
         * `500` - 500 Mbps
         * `1000` - 1 Gbps
         * `5000` - 5 Gbps
-    BgpPeeringPrefixV3:
-      type: object
-      description: One prefix the VDOM accepts from or advertises to the peers on
-        a Network, and where it comes from.
-      properties:
-        prefix:
-          type: string
-        le:
-          type: integer
-          nullable: true
-        source:
-          type: string
-          description: '``cluster``: a Kubernetes Cluster''s Load Balancer Pool;
-            ``manual``: a BGP Prefix.'
-        bgp_prefix:
-          type: string
-          format: uuid
-          nullable: true
-          description: The BGP Prefix, for a manual prefix.
-        cluster:
-          type: string
-          nullable: true
-          description: The Kubernetes Cluster, for a cluster prefix.
-      required:
-      - bgp_prefix
-      - cluster
-      - le
-      - prefix
-      - source
     BgpPeeringV3:
       type: object
       description: 'GET .../networks/<id>/bgp-peering/: whether the VDOM peers with
@@ -15791,18 +17015,19 @@ components:
           items:
             type: string
           description: 'The prefixes the VDOM accepts from peers on this Network:
-            the Load Balancer Pools of the Kubernetes Clusters using it and the inbound
+            the Load Balancer Pools of the Kubernetes Clusters using it and its inbound
             BGP Prefixes. Empty: it accepts nothing.'
         inbound_prefixes:
           type: array
           items:
-            $ref: '#/components/schemas/BgpPeeringPrefixV3'
-          description: Every inbound prefix with its source; empty when off.
+            $ref: '#/components/schemas/PeeringPrefix'
+          description: What the VDOM accepts, each with its source; empty while off.
         outbound_prefixes:
           type: array
           items:
-            $ref: '#/components/schemas/BgpPeeringPrefixV3'
-          description: Every prefix the VDOM advertises; empty when off.
+            $ref: '#/components/schemas/PeeringPrefix'
+          description: 'What the VDOM advertises: the outbound BGP Prefixes; empty
+            while off.'
       required:
       - accepted_prefixes
       - enabled
@@ -15811,47 +17036,101 @@ components:
       - outbound_prefixes
     BgpPrefixCreateV3:
       type: object
-      description: 'A BGP Prefix to add. Inbound: ``load_balancer_pool`` (or, staff
-        only, a free ``prefix``). Outbound: ``prefix``, no pool.'
       properties:
         network:
           type: string
           format: uuid
         direction:
-          $ref: '#/components/schemas/BgpPrefixDirectionEnum'
+          $ref: '#/components/schemas/DirectionEnum'
         prefix:
           type: string
-          description: IPv4 CIDR with the host bits cleared.
+          maxLength: 50
         load_balancer_pool:
           type: string
           format: uuid
           nullable: true
-          description: Inbound only. A free Load Balancer Pool of the Network's Customer.
         le:
           type: integer
           maximum: 32
           minimum: 1
           nullable: true
-          description: Also match longer prefixes up to this length; more than the
-            prefix length.
         description:
           type: string
+          default: ''
           maxLength: 255
       required:
       - direction
       - network
-    BgpPrefixDirectionEnum:
-      enum:
-      - in
-      - out
-      type: string
+    BgpPrefixOperation:
+      type: object
       description: |-
-        * `in` - Accepted from the peers
-        * `out` - Advertised to the peers
+        A queued deploy, undeploy or DHCP change, and its Network once there is one.
+
+        ``steps`` and ``rollback`` are V2 only: V1 jobs have no step table, so
+        they answer an empty list and null.
+      properties:
+        job_id:
+          type: integer
+        jobname:
+          type: string
+        dry_run:
+          type: boolean
+          description: Whether this is a V2 dry run.
+        status:
+          type: string
+          nullable: true
+        result:
+          type: string
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        network:
+          allOf:
+          - $ref: '#/components/schemas/NetworkV3'
+          nullable: true
+        dhcp_lease:
+          allOf:
+          - $ref: '#/components/schemas/DhcpLeaseV3'
+          nullable: true
+          description: 'A static DHCP lease change: the lease once its row exists
+            (as the FortiGate runs it).'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/OperationStep'
+        rollback:
+          allOf:
+          - $ref: '#/components/schemas/OperationRollback'
+          nullable: true
+        warnings:
+          type: array
+          items:
+            type: string
+          description: 'V2: what succeeded with a caveat, e.g. a FortiManager install
+            that was deferred (ADR-0033).'
+        bgp_prefix:
+          allOf:
+          - $ref: '#/components/schemas/BgpPrefixV3'
+          nullable: true
+          description: The BGP Prefix as saved; null after a delete.
+      required:
+      - bgp_prefix
+      - dhcp_lease
+      - dry_run
+      - job_id
+      - jobname
+      - message
+      - network
+      - result
+      - rollback
+      - status
+      - steps
+      - warnings
     BgpPrefixV3:
       type: object
-      description: A prefix the Network's VDOM accepts from (in) or advertises to
-        (out) its BGP peers.
+      description: 'A BGP Prefix of a Network: what its peering accepts (``in``) or
+        advertises (``out``) on top of MCS''s own.'
       properties:
         id:
           type: string
@@ -15863,25 +17142,26 @@ components:
           readOnly: true
         direction:
           allOf:
-          - $ref: '#/components/schemas/BgpPrefixDirectionEnum'
+          - $ref: '#/components/schemas/DirectionEnum'
           readOnly: true
         prefix:
           type: string
           readOnly: true
-          description: Canonical CIDR (host bits cleared).
+          description: IPv4 CIDR, e.g. 203.0.113.16/28.
         le:
           type: integer
-          nullable: true
           readOnly: true
+          nullable: true
+          description: 'Longer prefixes inside it up to this length match too. Inbound
+            without it: 32.'
         description:
           type: string
           readOnly: true
         load_balancer_pool:
           type: string
           format: uuid
-          nullable: true
           readOnly: true
-          description: Inbound only; null for staff CIDRs and every outbound row.
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -16094,6 +17374,186 @@ components:
       description: |-
         * `Mandatory` - Mandatory
         * `Optional` - Optional
+    ClusterStatusReport:
+      type: object
+      description: What the pipeline reports when a deploy finished. Placeholder contract;
+        see ADR-0022.
+      properties:
+        cluster_name:
+          type: string
+          description: The deployment_name passed to the pipeline.
+        kubernetes_version:
+          type: string
+        api_endpoint:
+          type: string
+          format: uri
+        ca_certificate:
+          type: string
+          description: PEM CA bundle of the cluster API.
+        service_account_token:
+          type: string
+          writeOnly: true
+          description: Token MCS uses for the proxy and RBAC sync.
+        network:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'UUID of the MCS Network Terraform created for the cluster:
+            the cluster network (ADR-0042). Must belong to the cluster''s Domain.
+            Reporting the same network again is a no-op; a different one once set
+            answers 409.'
+        load_balancer_pool:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'UUID of the MCS Load Balancer Pool Terraform cut for the cluster
+            (ADR-0043): the cluster''s customer''s, from its load_balancer_ip_pool
+            with its load_balancer_prefix_length (400 otherwise). The first report
+            links it; the same pool again is a no-op. A different pool replaces the
+            current one (which is freed) when the pool choice changed since that was
+            reported; otherwise it, or one another consumer has, answers 409.'
+        api_address:
+          type: string
+          format: ipv4
+          nullable: true
+          description: 'The API VIP: the virtual IPv4 address of the cluster API,
+            worked out by the pipeline (ADR-0043). Must lie in the cluster network
+            once that is known. The last report wins.'
+      required:
+      - cluster_name
+    ClusterUpgrade:
+      type: object
+      description: One Cluster Upgrade in the cluster's Upgrades history (ADR-0038).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        cluster:
+          type: string
+          format: uuid
+          readOnly: true
+        from_release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseDetail'
+          readOnly: true
+          nullable: true
+        to_release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseDetail'
+          readOnly: true
+        trigger:
+          allOf:
+          - $ref: '#/components/schemas/ClusterUpgradeTriggerEnum'
+          readOnly: true
+        triggered_by:
+          type: string
+          readOnly: true
+          nullable: true
+        scheduled_for:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: 'A scheduled upgrade: when its Maintenance Window opens.'
+        window_end:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: A scheduled upgrade not started by then rolls over to the next
+            window.
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ClusterUpgradeStatusEnum'
+          readOnly: true
+        job_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        pipeline_run_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        pipeline_run_url:
+          type: string
+          readOnly: true
+        error_message:
+          type: string
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+      required:
+      - cluster
+      - created_at_timestamp
+      - error_message
+      - finished_at
+      - from_release
+      - id
+      - job_id
+      - pipeline_run_id
+      - pipeline_run_url
+      - scheduled_for
+      - started_at
+      - status
+      - to_release
+      - trigger
+      - triggered_by
+      - window_end
+    ClusterUpgradeCreate:
+      type: object
+      description: 'Upgrade now: the Target Release, and for staff whether to force
+        it past the upgrade rules.'
+      properties:
+        to_release:
+          type: string
+          format: uuid
+        force:
+          type: boolean
+          default: false
+          description: 'Staff only: allow any newer release that is not End of Life,
+            skipping minors, whatever the Update Policy.'
+      required:
+      - to_release
+    ClusterUpgradeStatusEnum:
+      enum:
+      - queued
+      - running
+      - succeeded
+      - failed
+      - rolled_over
+      - cancelled
+      type: string
+      description: |-
+        * `queued` - Queued
+        * `running` - Running
+        * `succeeded` - Succeeded
+        * `failed` - Failed
+        * `rolled_over` - Rolled over
+        * `cancelled` - Cancelled
+    ClusterUpgradeTriggerEnum:
+      enum:
+      - scheduled
+      - manual
+      - forced
+      type: string
+      description: |-
+        * `scheduled` - Scheduled
+        * `manual` - Upgrade now
+        * `forced` - Forced
     Component:
       type: object
       properties:
@@ -16367,6 +17827,22 @@ components:
         * `loadbalancing` - loadbalancing
         * `secureingress` - secureingress
         * `api_token` - api_token
+    ControlPlane:
+      type: object
+      properties:
+        nodes:
+          type: integer
+        cpu:
+          type: integer
+        memory_gb:
+          type: integer
+        os_disk_gb:
+          type: integer
+      required:
+      - cpu
+      - memory_gb
+      - nodes
+      - os_disk_gb
     CoverageStatusEnum:
       enum:
       - cve_covered
@@ -16759,6 +18235,20 @@ components:
         id:
           type: string
           maxLength: 36
+        prtg_id:
+          type: integer
+          minimum: 0
+        dcim:
+          type: integer
+          minimum: 0
+        prtg_url:
+          type: string
+          nullable: true
+          readOnly: true
+        dcim_url:
+          type: string
+          nullable: true
+          readOnly: true
         created_at_timestamp:
           type: string
           format: date-time
@@ -16879,8 +18369,10 @@ components:
       required:
       - created_at_timestamp
       - created_by_user
+      - dcim_url
       - group
       - name
+      - prtg_url
       - type
       - updated_at_timestamp
       - updated_by_user
@@ -17128,6 +18620,14 @@ components:
       - lease_time
       - pool_end
       - pool_start
+    DirectionEnum:
+      enum:
+      - in
+      - out
+      type: string
+      description: |-
+        * `in` - Inbound
+        * `out` - Outbound
     Disk:
       type: object
       properties:
@@ -17505,6 +19005,23 @@ components:
       - updated_at_timestamp
       - updated_by_user
       - username
+    DomainDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        uuid:
+          type: string
+          format: uuid
+        name:
+          type: string
+        vdom_id:
+          type: string
+      required:
+      - id
+      - name
+      - uuid
+      - vdom_id
     DomainQuota:
       type: object
       properties:
@@ -17572,6 +19089,16 @@ components:
       - id
       - updated_at_timestamp
       - updated_by_user
+    EmailTemplateOption:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+      required:
+      - id
+      - name
     Firewall:
       type: object
       properties:
@@ -18702,34 +20229,482 @@ components:
       - id
       - jobname
       - status
+    Kubeconfig:
+      type: object
+      properties:
+        kubeconfig:
+          type: string
+        token:
+          $ref: '#/components/schemas/ProxyToken'
+      required:
+      - kubeconfig
+      - token
+    KubernetesCluster:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+          description: Cluster name, unique within the tenant (DNS label).
+        deployment_name:
+          type: string
+          readOnly: true
+          description: Globally unique `{customer slug}-{name}` passed to the pipeline
+            as cluster_name. Never changes; clusters from before ADR-0035 keep their
+            `<name>-<6 random>`.
+        description:
+          type: string
+          readOnly: true
+        customer:
+          type: string
+          readOnly: true
+        customer_name:
+          type: string
+          readOnly: true
+        domain:
+          type: string
+          format: uuid
+          readOnly: true
+        domain_detail:
+          allOf:
+          - $ref: '#/components/schemas/DomainDetail'
+          readOnly: true
+        network:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        network_detail:
+          allOf:
+          - $ref: '#/components/schemas/NetworkDetail'
+          nullable: true
+          readOnly: true
+        new_network:
+          allOf:
+          - $ref: '#/components/schemas/NewNetworkDetail'
+          nullable: true
+          readOnly: true
+        network_placement:
+          readOnly: true
+          nullable: true
+          description: |-
+            New network only: the Placement Terraform creates it with. Kubernetes stretches it over the Zone's additional Datacenters, when a VDC of the cluster is in one.
+
+            * `standard` - Standard
+            * `kubernetes` - Kubernetes
+          oneOf:
+          - $ref: '#/components/schemas/NetworkPlacementEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        load_balancer_ip_pool:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          description: The IP Pool (type lbpools) Terraform cuts the Load Balancer
+            Pool from.
+        load_balancer_ip_pool_detail:
+          allOf:
+          - $ref: '#/components/schemas/LoadBalancerIpPoolDetail'
+          nullable: true
+          readOnly: true
+        load_balancer_prefix_length:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: The prefix length of the Load Balancer Pool Terraform cuts.
+        load_balancer_pool:
+          allOf:
+          - $ref: '#/components/schemas/LoadBalancerPoolDetail'
+          nullable: true
+          readOnly: true
+          description: The Load Balancer Pool the deploy pipeline cut and reported
+            (ADR-0043); null until then.
+        release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseDetail'
+          readOnly: true
+          nullable: true
+        support_status:
+          allOf:
+          - $ref: '#/components/schemas/SupportStatusEnum'
+          description: Supported; upgrade_required while the release is Deprecated
+            (upgrade before its end_of_life_date); unsupported once it is End of Life,
+            until the cluster is upgraded; unknown without a release.
+          readOnly: true
+        virtual_datacenters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Placement'
+          readOnly: true
+        control_plane:
+          allOf:
+          - $ref: '#/components/schemas/ControlPlane'
+          readOnly: true
+        node_pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodePool'
+          readOnly: true
+        worker_nodes:
+          type: integer
+          readOnly: true
+        totals:
+          allOf:
+          - $ref: '#/components/schemas/Resources'
+          readOnly: true
+        proxy_enabled:
+          type: boolean
+          readOnly: true
+          description: Allow kubectl access through the MCS proxy with MCS-managed
+            RBAC.
+        proxy_url:
+          type: string
+          format: uri
+          nullable: true
+          readOnly: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          readOnly: true
+          description: String keys to string values, rendered as tags in cluster.yaml.
+        managed_by:
+          readOnly: true
+          description: |-
+            "terraform": only requests from the MCS Terraform provider may change it (ADR-0044).
+
+            * `` - MCS
+            * `terraform` - Terraform
+          oneOf:
+          - $ref: '#/components/schemas/ManagedByEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        update_policy:
+          allOf:
+          - $ref: '#/components/schemas/UpdatePolicyEnum'
+          readOnly: true
+        custom_window:
+          allOf:
+          - $ref: '#/components/schemas/MaintenanceWindow'
+          nullable: true
+          readOnly: true
+        maintenance_window:
+          allOf:
+          - $ref: '#/components/schemas/MaintenanceWindow'
+          nullable: true
+          readOnly: true
+          description: 'The window MCS upgrades the cluster in: the Platform schedule''s
+            default window or the Custom schedule''s own; null for Customer-Managed
+            Updates.'
+        next_maintenance_at:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          description: When the maintenance window next opens (Europe/Amsterdam);
+            null for Customer-Managed Updates.
+        customer_managed_acknowledged_by:
+          type: string
+          readOnly: true
+          nullable: true
+        customer_managed_acknowledged_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/KubernetesClusterStateEnum'
+          readOnly: true
+        error_message:
+          type: string
+          readOnly: true
+        upgrade_failed:
+          type: boolean
+          readOnly: true
+          description: 'The cluster is in error because its latest Cluster Upgrade
+            failed: only staff can Retry or upgrade it until then.'
+        kubernetes_version:
+          type: string
+          readOnly: true
+        api_endpoint:
+          type: string
+          readOnly: true
+        api_address:
+          type: string
+          readOnly: true
+          nullable: true
+          description: 'API VIP: the virtual IPv4 address of the cluster API, reported
+            by the pipeline (ADR-0043).'
+        values_commit:
+          type: string
+          readOnly: true
+        pipeline_run_url:
+          type: string
+          readOnly: true
+        deployed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the first deploy succeeded; later runs are updates.
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+        updated_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was last updated
+      required:
+      - api_address
+      - api_endpoint
+      - control_plane
+      - created_at_timestamp
+      - custom_window
+      - customer
+      - customer_managed_acknowledged_at
+      - customer_managed_acknowledged_by
+      - customer_name
+      - deployed_at
+      - deployment_name
+      - description
+      - domain
+      - domain_detail
+      - error_message
+      - id
+      - kubernetes_version
+      - load_balancer_ip_pool
+      - load_balancer_ip_pool_detail
+      - load_balancer_pool
+      - load_balancer_prefix_length
+      - maintenance_window
+      - managed_by
+      - name
+      - network
+      - network_detail
+      - network_placement
+      - new_network
+      - next_maintenance_at
+      - node_pools
+      - pipeline_run_url
+      - proxy_enabled
+      - proxy_url
+      - release
+      - state
+      - support_status
+      - tags
+      - totals
+      - update_policy
+      - updated_at_timestamp
+      - upgrade_failed
+      - values_commit
+      - virtual_datacenters
+      - worker_nodes
+    KubernetesClusterCreate:
+      type: object
+      description: |-
+        Shared VDC checks: in the tenant, of one customer the user can reach, and reachable by its Network.
+
+        The VDCs need not belong to the Domain's customer: the cluster belongs to theirs.
+      properties:
+        update_policy:
+          allOf:
+          - $ref: '#/components/schemas/UpdatePolicyEnum'
+          description: |-
+            platform_schedule (default on create): the MCS-wide window; custom_schedule: custom_window; manual: Customer-Managed Updates, the customer upgrades.
+
+            * `platform_schedule` - Platform schedule
+            * `custom_schedule` - Custom schedule
+            * `manual` - Customer-Managed Updates
+        custom_window:
+          allOf:
+          - $ref: '#/components/schemas/MaintenanceWindow'
+          nullable: true
+          description: Required with custom_schedule and only allowed with it; must
+            fit the Lifecycle Settings bounds.
+        acknowledge_customer_managed_updates:
+          type: boolean
+          writeOnly: true
+          default: false
+          description: 'Must be true when switching to manual: the customer accepts
+            being responsible for upgrading.'
+        name:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 40
+        description:
+          type: string
+          default: ''
+          maxLength: 255
+        domain:
+          type: string
+          format: uuid
+          description: UUID of the Domain the cluster network belongs to.
+        network:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'Not accepted on create: a cluster runs only on a new network
+            for now (ADR-0035). Kept for clusters created before.'
+        new_network:
+          allOf:
+          - $ref: '#/components/schemas/NewNetwork'
+          nullable: true
+          description: Have Terraform create a new Network from a Network Pool; required.
+        virtual_datacenters:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: VDCs the cluster spans, in order; control-plane nodes are spread
+            round-robin. They must belong to one customer, which the cluster then
+            belongs to.
+          maxItems: 5
+          minItems: 1
+        node_pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodePoolSpec'
+          description: Initial worker pools; at least one.
+        proxy_enabled:
+          type: boolean
+          default: false
+        release:
+          type: string
+          format: uuid
+          nullable: true
+          description: UUID of an Available or Recommended Kubernetes Release; omitted
+            means the Recommended Release.
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          description: String keys to string values, rendered as tags in cluster.yaml.
+        load_balancer_ip_pool:
+          type: string
+          format: uuid
+          description: UUID of the IP Pool of type "lbpools" Terraform cuts the cluster's
+            Load Balancer Pool from (ADR-0043); the tenant's, shared or of a customer
+            the user can reach.
+        load_balancer_prefix_length:
+          type: integer
+          description: Prefix length of the Load Balancer Pool, /24 to /32 and not
+            larger than the IP Pool.
+      required:
+      - domain
+      - load_balancer_ip_pool
+      - load_balancer_prefix_length
+      - name
+      - node_pools
+      - virtual_datacenters
+    KubernetesClusterStateEnum:
+      enum:
+      - pending
+      - deploying
+      - ready
+      - updating
+      - deleting
+      - error
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `deploying` - Deploying
+        * `ready` - Ready
+        * `updating` - Updating
+        * `deleting` - Deleting
+        * `error` - Error
     KubernetesEndpoint:
       type: object
-      description: Kubernetes endpoint settings of a vSphere Integration (ADR-0035).
+      description: Kubernetes endpoint settings of a vSphere or Proxmox Integration;
+        which apply depends on its subtype.
       properties:
         credentials_key:
           type: string
-          description: Key of the vCenter credentials in the Azure DevOps Library.
+          description: Key of the endpoint credentials in the Azure DevOps Library.
             Not a secret.
           maxLength: 255
         content_library:
           type: string
-          description: vSphere Content Library with the node images.
+          description: 'vSphere: Content Library with the node images.'
           maxLength: 255
+        image_store_node:
+          type: string
+          description: 'Proxmox: node the node image is uploaded through.'
+          maxLength: 255
+        image_store_datastore:
+          type: string
+          description: 'Proxmox: shared storage that holds the node image, so every
+            node sees it.'
+          maxLength: 255
+        bridge:
+          type: string
+          description: 'Proxmox: bridge the nodes'' NIC is attached to, e.g. vmbr0.'
+          maxLength: 255
+        insecure:
+          type: boolean
+          description: 'Proxmox: skip verifying the API''s TLS certificate (self-signed).'
         data_disk_max_size:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 500
-          format: int64
           description: Largest node storage disk (GB) on this endpoint; at least 500.
         nodestorage_step:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 1
-          format: int64
           description: Node storage sizes (GB) are a multiple of this.
       required:
-      - content_library
       - credentials_key
+    KubernetesRelease:
+      type: object
+      description: |-
+        A catalog entry and its Release Lifecycle State (ADR-0038).
+
+        Versions must be semantic versions. Making a release Recommended takes that
+        from the tenant's current Recommended Release, which becomes Available.
+        Deprecated needs an end-of-life date.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        talos_version:
+          type: string
+          description: Talos Linux version, a semantic version such as v1.10.4.
+          maxLength: 32
+        kubernetes_version:
+          type: string
+          description: Kubernetes version, a semantic version such as v1.33.2.
+          maxLength: 32
+        lifecycle_state:
+          $ref: '#/components/schemas/ReleaseLifecycleStateEnum'
+        end_of_life_date:
+          type: string
+          format: date
+          nullable: true
+          description: When support ends; required while the release is Deprecated.
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+        updated_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was last updated
+      required:
+      - created_at_timestamp
+      - id
+      - kubernetes_version
+      - talos_version
+      - updated_at_timestamp
     Label:
       type: object
       description: |-
@@ -18978,6 +20953,91 @@ components:
         * `ssl_bridge` - SSL_BRIDGE
         * `tcp` - TCP
         * `udp` - UDP
+    LifecycleSettings:
+      type: object
+      description: The MCS-wide Lifecycle Settings. The default window must itself
+        fit the custom-window bounds.
+      properties:
+        default_window:
+          $ref: '#/components/schemas/MaintenanceWindow'
+        allowed_weekdays:
+          type: array
+          items:
+            type: integer
+            maximum: 6
+            minimum: 0
+          description: Weekdays a custom window may fall on; 0 = Monday .. 6 = Sunday.
+        earliest_start_time:
+          type: string
+          format: time
+        latest_start_time:
+          type: string
+          format: time
+        max_duration_hours:
+          type: integer
+          maximum: 24
+          minimum: 1
+        max_parallel_upgrades:
+          type: integer
+          maximum: 100
+          minimum: 1
+        announcement_email_template:
+          type: string
+          nullable: true
+          description: Sent to the customer contacts ahead of a scheduled upgrade;
+            null sends none.
+        reminder_email_template:
+          type: string
+          nullable: true
+          description: Sent to the customer contacts shortly before a scheduled upgrade;
+            null sends none.
+        deprecated_email_template:
+          type: string
+          nullable: true
+          description: Sent when a Customer-Managed cluster's release is Deprecated;
+            null sends none.
+        end_of_life_email_template:
+          type: string
+          nullable: true
+          description: Sent when a Customer-Managed cluster's release is End of Life;
+            null sends none.
+        announcement_lead_days:
+          type: integer
+          maximum: 60
+          minimum: 1
+          description: Days before the Maintenance Window opens that the announcement
+            is sent.
+        reminder_lead_hours:
+          type: integer
+          maximum: 168
+          minimum: 1
+          description: Hours before the Maintenance Window opens that the reminder
+            is sent; less than the announcement.
+        email_template_options:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmailTemplateOption'
+          readOnly: true
+          description: 'Staff only (empty otherwise): the tenant''s maintenance email
+            templates to pick from.'
+        timezone:
+          type: string
+          readOnly: true
+        next_window_start:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the default window next opens (Europe/Amsterdam).
+      required:
+      - allowed_weekdays
+      - default_window
+      - earliest_start_time
+      - email_template_options
+      - latest_start_time
+      - max_duration_hours
+      - max_parallel_upgrades
+      - next_window_start
+      - timezone
     LifecycleStateEnum:
       enum:
       - deploying
@@ -19153,6 +21213,20 @@ components:
       - src_intf
       - tags
       - uuid
+    LoadBalancerIpPoolDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        subnet:
+          type: string
+      required:
+      - id
+      - name
+      - subnet
     LoadBalancerPool:
       type: object
       description: Read and edit shape. Create goes through ``LoadBalancerPoolCreateSerializer``.
@@ -19231,6 +21305,23 @@ components:
       required:
       - customer
       - ip_pool
+    LoadBalancerPoolDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+        ip_pool_name:
+          type: string
+      required:
+      - id
+      - ip_pool_name
+      - name
+      - prefix
     LoadBalancerPoolStatusEnum:
       enum:
       - free
@@ -19293,6 +21384,38 @@ components:
         * `vsys` - vsys
         * `shared` - shared
         * `predefined` - predefined
+    MaintenanceWindow:
+      type: object
+      description: 'A monthly Maintenance Window: the nth or last weekday of the month,
+        a start time and a duration in hours.'
+      properties:
+        week_of_month:
+          $ref: '#/components/schemas/WeekOfMonthEnum'
+        weekday:
+          type: integer
+          maximum: 6
+          minimum: 0
+          description: 0 = Monday .. 6 = Sunday.
+        start_time:
+          type: string
+          format: time
+          description: Wall clock, Europe/Amsterdam.
+        duration_hours:
+          type: integer
+          maximum: 24
+          minimum: 1
+      required:
+      - duration_hours
+      - start_time
+      - week_of_month
+      - weekday
+    ManagedByEnum:
+      enum:
+      - terraform
+      type: string
+      description: |-
+        * `` - MCS
+        * `terraform` - Terraform
     MinimalDevice:
       type: object
       properties:
@@ -19440,15 +21563,13 @@ components:
           $ref: '#/components/schemas/TranslationTypeEnum'
         public_port:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         private_port:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         protocol:
           oneOf:
@@ -19596,6 +21717,23 @@ components:
       - description
       - domain
       - product
+    NetworkDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        vlanid:
+          type: integer
+        ipv4_prefix:
+          type: string
+      required:
+      - id
+      - ipv4_prefix
+      - name
+      - vlanid
     NetworkDomainDetail:
       type: object
       description: Nested Domain summary for Network list inventory (alongside integer
@@ -19648,12 +21786,6 @@ components:
           nullable: true
           description: 'A static DHCP lease change: the lease once its row exists
             (as the FortiGate runs it).'
-        bgp_prefix:
-          allOf:
-          - $ref: '#/components/schemas/BgpPrefixV3'
-          nullable: true
-          description: The BGP Prefix as saved, on POST and PATCH of a BGP Prefix;
-            null on DELETE and when polling the operation.
         steps:
           type: array
           items:
@@ -19669,7 +21801,6 @@ components:
           description: 'V2: what succeeded with a caveat, e.g. a FortiManager install
             that was deferred (ADR-0033).'
       required:
-      - bgp_prefix
       - dhcp_lease
       - dry_run
       - job_id
@@ -19681,6 +21812,14 @@ components:
       - status
       - steps
       - warnings
+    NetworkPlacementEnum:
+      enum:
+      - standard
+      - kubernetes
+      type: string
+      description: |-
+        * `standard` - Standard
+        * `kubernetes` - Kubernetes
     NetworkPlacements:
       type: object
       properties:
@@ -19912,6 +22051,186 @@ components:
         * `tunnel` - Tunnel
         * `lacp` - LACP
         * `physical` - Physical
+    NewNetwork:
+      type: object
+      properties:
+        network_pool:
+          type: string
+          format: uuid
+          description: UUID of the root NetworkPool Terraform allocates from.
+        bitmask:
+          type: integer
+          maximum: 29
+          minimum: 24
+      required:
+      - bitmask
+      - network_pool
+    NewNetworkDetail:
+      type: object
+      properties:
+        network_pool:
+          type: string
+          format: uuid
+        network_pool_name:
+          type: string
+        root_network:
+          type: string
+        bitmask:
+          type: integer
+      required:
+      - bitmask
+      - network_pool
+      - network_pool_name
+      - root_network
+    NodePool:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        cluster:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        node_count:
+          type: integer
+          readOnly: true
+          description: Workers in the pool, over all the cluster's VDCs.
+        virtual_datacenters:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkerShare'
+          readOnly: true
+          description: How many of the pool's workers each of the cluster's VDCs hosts,
+            in Placement order.
+        cpu:
+          type: integer
+          readOnly: true
+        memory_gb:
+          type: integer
+          readOnly: true
+        os_disk_gb:
+          type: integer
+          readOnly: true
+        nodestorage:
+          type: integer
+          readOnly: true
+          description: GB of node storage on every worker, besides the OS disk; Longhorn
+            turns it into cluster storage. A multiple of the endpoints' nodestorage_step,
+            at most their smallest data_disk_max_size.
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+        updated_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was last updated
+      required:
+      - cluster
+      - cpu
+      - created_at_timestamp
+      - id
+      - memory_gb
+      - name
+      - node_count
+      - nodestorage
+      - os_disk_gb
+      - updated_at_timestamp
+      - virtual_datacenters
+    NodePoolCreate:
+      type: object
+      description: A pool spreads over the cluster's VDCs; its span was fixed at create
+        (ADR-0035).
+      properties:
+        name:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 40
+        node_count:
+          type: integer
+          description: Workers in the pool; spread round-robin over the cluster's
+            VDCs in order.
+        cpu:
+          type: integer
+        memory_gb:
+          type: integer
+        nodestorage:
+          type: integer
+          description: 'GB of node storage per worker: a multiple of the endpoints''
+            nodestorage_step, at most their smallest data_disk_max_size.'
+        cluster:
+          type: string
+          format: uuid
+          description: UUID of the Kubernetes Cluster.
+      required:
+      - cluster
+      - cpu
+      - memory_gb
+      - name
+      - node_count
+      - nodestorage
+    NodePoolSpec:
+      type: object
+      description: One Node Pool, as part of a cluster create or as its own create.
+      properties:
+        name:
+          type: string
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 40
+        node_count:
+          type: integer
+          description: Workers in the pool; spread round-robin over the cluster's
+            VDCs in order.
+        cpu:
+          type: integer
+        memory_gb:
+          type: integer
+        nodestorage:
+          type: integer
+          description: 'GB of node storage per worker: a multiple of the endpoints''
+            nodestorage_step, at most their smallest data_disk_max_size.'
+      required:
+      - cpu
+      - memory_gb
+      - name
+      - node_count
+      - nodestorage
+    NodeSizes:
+      type: object
+      properties:
+        worker_cpu_choices:
+          type: array
+          items:
+            type: integer
+        worker_memory_gb_choices:
+          type: array
+          items:
+            type: integer
+        max_nodes_per_pool:
+          type: integer
+        os_disk_gb:
+          type: integer
+        control_plane_nodes:
+          type: integer
+        control_plane_cpu:
+          type: integer
+        control_plane_memory_gb:
+          type: integer
+      required:
+      - control_plane_cpu
+      - control_plane_memory_gb
+      - control_plane_nodes
+      - max_nodes_per_pool
+      - os_disk_gb
+      - worker_cpu_choices
+      - worker_memory_gb_choices
     NotificationSchema:
       type: object
       description: |-
@@ -19967,6 +22286,43 @@ components:
     NullEnum:
       enum:
       - null
+    Operation:
+      type: object
+      description: A queued cluster change. ``cluster`` is null once a destroy removed
+        it.
+      properties:
+        job_id:
+          type: integer
+        jobname:
+          type: string
+        status:
+          type: string
+          nullable: true
+        result:
+          type: string
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        cluster:
+          allOf:
+          - $ref: '#/components/schemas/KubernetesCluster'
+          nullable: true
+        node_pool:
+          allOf:
+          - $ref: '#/components/schemas/NodePool'
+          nullable: true
+        upgrade:
+          allOf:
+          - $ref: '#/components/schemas/ClusterUpgrade'
+          nullable: true
+      required:
+      - cluster
+      - job_id
+      - jobname
+      - message
+      - result
+      - status
     OperationChange:
       type: object
       description: What a dry run found an infrastructure step would do.
@@ -20098,6 +22454,29 @@ components:
         * `informational` - Informational
         * `fatal` - Fatal
         * `critical` - Critical
+    PaginatedAccessBindingList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessBinding'
     PaginatedAlertList:
       type: object
       required:
@@ -20282,6 +22661,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Certificater'
+    PaginatedClusterUpgradeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterUpgrade'
     PaginatedComponentList:
       type: object
       required:
@@ -21110,6 +23512,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Job'
+    PaginatedKubernetesClusterList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/KubernetesCluster'
     PaginatedLabelList:
       type: object
       required:
@@ -21432,6 +23857,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NetworkV3'
+    PaginatedNodePoolList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodePool'
     PaginatedNotificationSchemaList:
       type: object
       required:
@@ -21478,6 +23926,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Permission'
+    PaginatedProxyTokenList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProxyToken'
     PaginatedPublicIPAddressList:
       type: object
       required:
@@ -21854,6 +24325,51 @@ components:
       description: |-
         * `LACP Edge netwe` - Edge
         * `LACP Transit` - Transit
+    PatchedAccessBinding:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        cluster:
+          type: string
+          format: uuid
+          description: UUID of the Kubernetes Cluster.
+        user:
+          type: integer
+          nullable: true
+          description: MCS user id. Exactly one of user or group.
+        username:
+          type: string
+          readOnly: true
+        group:
+          type: integer
+          nullable: true
+          description: MCS group id. Exactly one of user or group.
+        group_name:
+          type: string
+          readOnly: true
+        role:
+          $ref: '#/components/schemas/RoleEnum'
+        namespace:
+          type: string
+          description: Namespace to limit the role to; empty for cluster-wide.
+          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+          maxLength: 63
+        impersonation_group:
+          type: string
+          readOnly: true
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+        updated_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was last updated
     PatchedAlert:
       type: object
       properties:
@@ -22115,16 +24631,12 @@ components:
           maxLength: 2048
     PatchedBgpPrefixUpdateV3:
       type: object
-      description: 'The fields of a BGP Prefix that change in place; any other field
-        answers 400.'
       properties:
         le:
           type: integer
           maximum: 32
           minimum: 1
           nullable: true
-          description: Also match longer prefixes up to this length; more than the
-            prefix length.
         description:
           type: string
           maxLength: 255
@@ -22658,6 +25170,20 @@ components:
         id:
           type: string
           maxLength: 36
+        prtg_id:
+          type: integer
+          minimum: 0
+        dcim:
+          type: integer
+          minimum: 0
+        prtg_url:
+          type: string
+          nullable: true
+          readOnly: true
+        dcim_url:
+          type: string
+          nullable: true
+          readOnly: true
         created_at_timestamp:
           type: string
           format: date-time
@@ -23665,6 +26191,101 @@ components:
         name:
           type: string
           maxLength: 255
+    PatchedKubernetesClusterUpdate:
+      type: object
+      description: Only what can change in place. Name, Domain, network and VDC set
+        are fixed for life.
+      properties:
+        description:
+          type: string
+          maxLength: 255
+        proxy_enabled:
+          type: boolean
+          description: Allow kubectl access through the MCS proxy with MCS-managed
+            RBAC.
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          description: String keys to string values, rendered as tags in cluster.yaml.
+        update_policy:
+          allOf:
+          - $ref: '#/components/schemas/UpdatePolicyEnum'
+          description: |-
+            platform_schedule (default on create): the MCS-wide window; custom_schedule: custom_window; manual: Customer-Managed Updates, the customer upgrades.
+
+            * `platform_schedule` - Platform schedule
+            * `custom_schedule` - Custom schedule
+            * `manual` - Customer-Managed Updates
+        custom_window:
+          allOf:
+          - $ref: '#/components/schemas/MaintenanceWindow'
+          nullable: true
+          description: Required with custom_schedule and only allowed with it; must
+            fit the Lifecycle Settings bounds.
+        acknowledge_customer_managed_updates:
+          type: boolean
+          writeOnly: true
+          default: false
+          description: 'Must be true when switching to manual: the customer accepts
+            being responsible for upgrading.'
+        load_balancer_ip_pool:
+          type: string
+          format: uuid
+          description: UUID of the IP Pool of type "lbpools" Terraform cuts the cluster's
+            Load Balancer Pool from (ADR-0043); the tenant's, shared or of a customer
+            the user can reach. A change runs the deploy (ADR-0043 §5).
+        load_balancer_prefix_length:
+          type: integer
+          description: Prefix length of the Load Balancer Pool, /24 to /32 and not
+            larger than the IP Pool. A change runs the deploy (ADR-0043 §5).
+        managed_by:
+          description: |-
+            "" releases the cluster from Terraform, on its own in the request; only the MCS Terraform provider may set "terraform" (ADR-0044).
+
+            * `` - MCS
+            * `terraform` - Terraform
+          oneOf:
+          - $ref: '#/components/schemas/ManagedByEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+    PatchedKubernetesRelease:
+      type: object
+      description: |-
+        A catalog entry and its Release Lifecycle State (ADR-0038).
+
+        Versions must be semantic versions. Making a release Recommended takes that
+        from the tenant's current Recommended Release, which becomes Available.
+        Deprecated needs an end-of-life date.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        talos_version:
+          type: string
+          description: Talos Linux version, a semantic version such as v1.10.4.
+          maxLength: 32
+        kubernetes_version:
+          type: string
+          description: Kubernetes version, a semantic version such as v1.33.2.
+          maxLength: 32
+        lifecycle_state:
+          $ref: '#/components/schemas/ReleaseLifecycleStateEnum'
+        end_of_life_date:
+          type: string
+          format: date
+          nullable: true
+          description: When support ends; required while the release is Deprecated.
+        created_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was created
+        updated_at_timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Time when this object was last updated
     PatchedLabel:
       type: object
       description: |-
@@ -24100,15 +26721,13 @@ components:
           $ref: '#/components/schemas/TranslationTypeEnum'
         public_port:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         private_port:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         protocol:
           oneOf:
@@ -24156,6 +26775,46 @@ components:
         enabled:
           type: boolean
           description: Make the pool usable by end users.
+    PatchedNetworkUpdateV3:
+      type: object
+      description: |-
+        The metadata of a Network that can change without a redeploy (GAP-09).
+
+        Identity (name, VLAN, prefixes, Domain) is fixed: it lives in NetBox and on
+        the devices. ``visible`` hides the Network from end users and is staff-only.
+      properties:
+        description:
+          type: string
+          maxLength: 4096
+        customer:
+          type: string
+          nullable: true
+        visible:
+          type: boolean
+    PatchedNodePoolUpdate:
+      type: object
+      description: Scale or resize a pool. Its name is its identity and does not change.
+      properties:
+        node_count:
+          type: integer
+          maximum: 32767
+          minimum: 1
+          description: Workers in the pool, over all the cluster's VDCs.
+        cpu:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        memory_gb:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        nodestorage:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: GB of node storage on every worker, besides the OS disk; Longhorn
+            turns it into cluster storage. A multiple of the endpoints' nodestorage_step,
+            at most their smallest data_disk_max_size.
     PatchedNotificationSchema:
       type: object
       description: |-
@@ -24770,6 +27429,47 @@ components:
           description: User who last updated this object
         customer:
           type: string
+    PeeringPrefix:
+      type: object
+      description: One prefix a Network's peering accepts or advertises, and where
+        it comes from (ADR-0051 §10).
+      properties:
+        prefix:
+          type: string
+        le:
+          type: integer
+          nullable: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/PeeringPrefixSourceEnum'
+          description: |-
+            cluster: a Kubernetes Cluster's Load Balancer Pool; manual: a BGP Prefix.
+
+            * `cluster` - cluster
+            * `manual` - manual
+        bgp_prefix:
+          type: string
+          format: uuid
+          nullable: true
+          description: The BGP Prefix, for a manual entry.
+        cluster:
+          type: string
+          nullable: true
+          description: The Kubernetes Cluster, for a cluster entry.
+      required:
+      - bgp_prefix
+      - cluster
+      - le
+      - prefix
+      - source
+    PeeringPrefixSourceEnum:
+      enum:
+      - cluster
+      - manual
+      type: string
+      description: |-
+        * `cluster` - cluster
+        * `manual` - manual
     PentestTypeEnum:
       enum:
       - blackbox
@@ -24801,6 +27501,20 @@ components:
       - content_type
       - id
       - name
+    Placement:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        control_plane_nodes:
+          type: integer
+      required:
+      - control_plane_nodes
+      - id
+      - name
     PlacementEnum:
       enum:
       - standard
@@ -24822,9 +27536,8 @@ components:
           maxLength: 128
         sort_order:
           type: integer
-          maximum: 4294967295
+          maximum: 2147483647
           minimum: 0
-          format: int64
           description: Display order within the template.
         created_at_timestamp:
           type: string
@@ -24921,6 +27634,44 @@ components:
       description: |-
         * `tcp` - TCP
         * `udp` - UDP
+    ProxyToken:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        cluster:
+          type: string
+          format: uuid
+          readOnly: true
+        hint:
+          type: string
+          readOnly: true
+          description: First characters, to recognise the token.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        last_used_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        revoked:
+          type: boolean
+          readOnly: true
+      required:
+      - cluster
+      - created_at
+      - expires_at
+      - hint
+      - id
+      - last_used_at
+      - revoked
     PublicIPAddress:
       type: object
       properties:
@@ -25017,6 +27768,40 @@ components:
       - id
       - updated_at_timestamp
       - updated_by_user
+    ReleaseDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        talos_version:
+          type: string
+        kubernetes_version:
+          type: string
+        lifecycle_state:
+          $ref: '#/components/schemas/ReleaseLifecycleStateEnum'
+        end_of_life_date:
+          type: string
+          format: date
+          nullable: true
+      required:
+      - end_of_life_date
+      - id
+      - kubernetes_version
+      - lifecycle_state
+      - talos_version
+    ReleaseLifecycleStateEnum:
+      enum:
+      - available
+      - recommended
+      - deprecated
+      - end_of_life
+      type: string
+      description: |-
+        * `available` - Available
+        * `recommended` - Recommended
+        * `deprecated` - Deprecated
+        * `end_of_life` - End of Life
     ReplicationEnum:
       enum:
       - native
@@ -25068,6 +27853,20 @@ components:
       - resource_id
       - resource_type
       - updated_at_timestamp
+    Resources:
+      type: object
+      properties:
+        cpu:
+          type: integer
+        memory_gb:
+          type: number
+          format: double
+        storage_gb:
+          type: integer
+      required:
+      - cpu
+      - memory_gb
+      - storage_gb
     RespcodeEnum:
       enum:
       - '["200"]'
@@ -25213,6 +28012,18 @@ components:
       required:
       - id
       - name
+    RoleEnum:
+      enum:
+      - view
+      - edit
+      - admin
+      - cluster-admin
+      type: string
+      description: |-
+        * `view` - View
+        * `edit` - Edit
+        * `admin` - Admin
+        * `cluster-admin` - Cluster admin
     RuleRequest:
       type: object
       properties:
@@ -25624,6 +28435,13 @@ components:
       - timestamp
       - updated_at_timestamp
       - updated_by_user
+    SupportStatusEnum:
+      enum:
+      - supported
+      - upgrade_required
+      - unsupported
+      - unknown
+      type: string
     TelegramTemplates:
       type: object
       properties:
@@ -25686,6 +28504,26 @@ components:
       - id
       - name
       - type
+    TenantLink:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        url:
+          type: string
+          readOnly: true
+        legacy_url:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - legacy_url
+      - name
+      - url
     TenantSlim:
       type: object
       properties:
@@ -25772,6 +28610,53 @@ components:
       description: |-
         * `external` - External
         * `internal` - Internal
+    UpdatePolicyEnum:
+      enum:
+      - platform_schedule
+      - custom_schedule
+      - manual
+      type: string
+      description: |-
+        * `platform_schedule` - Platform schedule
+        * `custom_schedule` - Custom schedule
+        * `manual` - Customer-Managed Updates
+    UpgradeTarget:
+      type: object
+      description: A release the cluster may be upgraded to now; ``requires_force``
+        ones only by a forced (staff) upgrade.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        talos_version:
+          type: string
+          readOnly: true
+          description: Talos Linux version, a semantic version such as v1.10.4.
+        kubernetes_version:
+          type: string
+          readOnly: true
+          description: Kubernetes version, a semantic version such as v1.33.2.
+        lifecycle_state:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseLifecycleStateEnum'
+          readOnly: true
+        end_of_life_date:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+          description: When support ends; required while the release is Deprecated.
+        requires_force:
+          type: boolean
+          readOnly: true
+      required:
+      - end_of_life_date
+      - id
+      - kubernetes_version
+      - lifecycle_state
+      - requires_force
+      - talos_version
     User:
       type: object
       description: |-
@@ -25897,11 +28782,33 @@ components:
           oneOf:
           - $ref: '#/components/schemas/LanguageEnum'
           - $ref: '#/components/schemas/NullEnum'
+        maintenance_mode:
+          type: boolean
+          readOnly: true
+        has_groups:
+          type: boolean
+          readOnly: true
+        has_tenant_access:
+          type: boolean
+          readOnly: true
+        current_tenant:
+          allOf:
+          - $ref: '#/components/schemas/TenantLink'
+          readOnly: true
+          nullable: true
+        tenants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantLink'
+          readOnly: true
       required:
       - can_approve_changes
+      - current_tenant
       - email
       - feature_flags
       - first_name
+      - has_groups
+      - has_tenant_access
       - id
       - impersonator
       - is_impersonate
@@ -25909,7 +28816,9 @@ components:
       - is_superuser
       - language
       - last_name
+      - maintenance_mode
       - permissions
+      - tenants
       - username
     UserDeleteRefused:
       type: object
@@ -25942,6 +28851,102 @@ components:
           maxLength: 150
       required:
       - username
+    VdcCapacity:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        customer:
+          type: string
+        customer_name:
+          type: string
+        customer_slug:
+          type: string
+          default: ''
+          description: The customer's slug; a cluster in this VDC needs one for its
+            deployment name (ADR-0035).
+        zone:
+          type: string
+        datacenters:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+          description: The Datacenters the VDC's hypervisor cluster runs in.
+        eligible:
+          type: boolean
+          readOnly: true
+          description: Whether a cluster in the requested Domain can use this VDC;
+            always true without a Domain.
+        reasons:
+          type: array
+          items:
+            type: string
+          description: 'Why the VDC cannot be used: no_datacenter, zone_has_no_datacenters,
+            datacenter_not_in_zone, network_not_in_datacenter, stretching_unavailable,
+            endpoint_not_configured, no_vm_folder (vSphere), no_datastore (Proxmox).'
+        reason_datacenters:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+          description: The VDC's Datacenters its reasons are about, e.g. the ones
+            the network is not in.
+        stretches_network:
+          type: boolean
+          readOnly: true
+          description: Choosing this VDC stretches a new network beyond the Zone's
+            default Datacenters.
+        stretches_to:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+          description: The VDC's Datacenters a new network is stretched to; empty
+            when it is not stretched.
+        nodestorage_step:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: Node storage on this VDC's endpoint is a multiple of this (GB);
+            null without endpoint settings.
+        data_disk_max_size:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: Largest node storage (GB) on this VDC's endpoint; null without
+            endpoint settings.
+        quota:
+          $ref: '#/components/schemas/Resources'
+        used_by_vms:
+          $ref: '#/components/schemas/Resources'
+        used_by_kubernetes:
+          $ref: '#/components/schemas/Resources'
+        free:
+          $ref: '#/components/schemas/Resources'
+      required:
+      - customer
+      - customer_name
+      - data_disk_max_size
+      - datacenters
+      - eligible
+      - free
+      - id
+      - name
+      - nodestorage_step
+      - quota
+      - reason_datacenters
+      - reasons
+      - stretches_network
+      - stretches_to
+      - used_by_kubernetes
+      - used_by_vms
     VerdictBasisEnum:
       enum:
       - profile
@@ -26036,6 +29041,34 @@ components:
       - restart
       - shutdown
       - startup
+    WeekOfMonthEnum:
+      enum:
+      - first
+      - second
+      - third
+      - fourth
+      - last
+      type: string
+      description: |-
+        * `first` - first
+        * `second` - second
+        * `third` - third
+        * `fourth` - fourth
+        * `last` - last
+    WorkerShare:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        nodes:
+          type: integer
+      required:
+      - id
+      - name
+      - nodes
     XDPFirewall:
       type: object
       properties:
