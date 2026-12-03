@@ -88,7 +88,7 @@ func waitForKubernetesOperation(ctx context.Context, c *apiclient.Client, op *ku
 		case networkOperationSucceeded:
 			return last, nil
 		case networkOperationFailed:
-			return last, fmt.Errorf("Kubernetes cluster change failed: %s", last.describe())
+			return last, fmt.Errorf("kubernetes cluster change failed: %s", last.describe())
 		}
 
 		select {

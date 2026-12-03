@@ -906,7 +906,7 @@ func (r *KubernetesClusterResource) Update(ctx context.Context, req resource.Upd
 		}
 		var op kubernetesOperationAPIModel
 		if err := r.client.PostOnce(waitCtx, kubernetesClusterPath(id)+"upgrades/", body, &op); err != nil {
-			fail("Error upgrading Kubernetes cluster", fmt.Errorf("The upgrade request failed and was not retried.\n\n%s", kubernetesRefusal(err)))
+			fail("Error upgrading Kubernetes cluster", fmt.Errorf("the upgrade request failed and was not retried.\n\n%s", kubernetesRefusal(err)))
 			return
 		}
 		if _, err := waitForKubernetesOperation(waitCtx, r.client, &op); err != nil {
