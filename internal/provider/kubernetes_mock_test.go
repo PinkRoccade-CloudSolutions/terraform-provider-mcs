@@ -94,6 +94,16 @@ func (m *k8sMock) queue(jobname, clusterID string, apply func()) *k8sMockJob {
 	m.jobs[j.id] = j
 	m.running = true
 	if c, ok := m.clusters[clusterID]; ok && jobname != "destroy_kubernetes_cluster" {
+		if c["state"] == "planned" {
+			// Like MCS: a change to a planned cluster is only a dry run, which leaves it planned.
+			j.apply = func() {
+				if apply != nil {
+					apply()
+				}
+				c["state"] = "planned"
+			}
+			return j
+		}
 		c["state"] = "updating"
 	}
 	return j
@@ -106,7 +116,7 @@ func (m *k8sMock) opJSON(j *k8sMockJob, status, result string, nodePool interfac
 	}
 	return map[string]interface{}{
 		"job_id": j.id, "jobname": j.jobname, "status": status, "result": result, "message": nil,
-		"cluster": cluster, "node_pool": nodePool, "upgrade": nil,
+		"cluster": cluster, "node_pool": nodePool, "upgrade": nil, "dry_run": false,
 	}
 }
 
@@ -243,6 +253,18 @@ func (m *k8sMock) handleClusters(w http.ResponseWriter, r *http.Request, body []
 					return t
 				}(),
 			})
+		case "deploy":
+			m.record(r, "deploy", body)
+			if m.refuse(w, id, r) {
+				return
+			}
+			if c["state"] != "planned" {
+				writeJSON(w, http.StatusConflict, map[string]string{"detail": "Only a planned cluster can be deployed."})
+				return
+			}
+			c["state"] = "pending"
+			j := m.queue("deploy_kubernetes_cluster", id, func() { m.deployed(c) })
+			writeJSON(w, http.StatusAccepted, m.opJSON(j, "QUEUED", "PENDING", nil))
 		case "upgrades":
 			req := m.record(r, "upgrades", body)
 			if m.refuse(w, id, r) {
@@ -384,14 +406,21 @@ func (m *k8sMock) createCluster(w http.ResponseWriter, r *http.Request, req map[
 	for _, p := range req["node_pools"].([]interface{}) {
 		m.addPool(id, p.(map[string]interface{}))
 	}
-	j := m.queue("deploy_kubernetes_cluster", id, func() {
-		c["state"], c["deployed_at"] = "ready", "2026-12-03T10:30:00Z"
-		c["network"] = "net-uuid-k8s"
-		c["network_detail"] = map[string]interface{}{"id": "net-uuid-k8s", "name": "NET-K8S-1", "vlanid": 140, "ipv4_prefix": "10.40.1.0/26"}
-		c["load_balancer_pool"] = map[string]interface{}{"id": "lbpool-uuid-1", "name": "k8s-lb", "prefix": "203.0.113.16/28", "ip_pool_name": "lbpools"}
-		c["api_endpoint"], c["api_address"] = "https://10.40.1.10:6443", "10.40.1.10"
-	})
+	apply := func() { m.deployed(c) }
+	if req["dry_run"] == true {
+		apply = func() { c["state"] = "planned" }
+	}
+	j := m.queue("deploy_kubernetes_cluster", id, apply)
 	writeJSON(w, http.StatusAccepted, m.opJSON(j, "QUEUED", "PENDING", nil))
+}
+
+// deployed is what a successful deploy pipeline run reports.
+func (m *k8sMock) deployed(c map[string]interface{}) {
+	c["state"], c["deployed_at"] = "ready", "2026-12-03T10:30:00Z"
+	c["network"] = "net-uuid-k8s"
+	c["network_detail"] = map[string]interface{}{"id": "net-uuid-k8s", "name": "NET-K8S-1", "vlanid": 140, "ipv4_prefix": "10.40.1.0/26"}
+	c["load_balancer_pool"] = map[string]interface{}{"id": "lbpool-uuid-1", "name": "k8s-lb", "prefix": "203.0.113.16/28", "ip_pool_name": "lbpools"}
+	c["api_endpoint"], c["api_address"] = "https://10.40.1.10:6443", "10.40.1.10"
 }
 
 func (m *k8sMock) handleNodePools(w http.ResponseWriter, r *http.Request, body []byte) {

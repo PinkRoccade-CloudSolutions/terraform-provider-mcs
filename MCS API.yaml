@@ -14029,6 +14029,7 @@ paths:
           - deploying
           - error
           - pending
+          - planned
           - ready
           - updating
         description: |-
@@ -14038,6 +14039,7 @@ paths:
           * `updating` - Updating
           * `deleting` - Deleting
           * `error` - Error
+          * `planned` - Planned
       - in: query
         name: state__in
         schema:
@@ -14235,6 +14237,40 @@ paths:
     post:
       operationId: v3_kubernetes_clusters_retry_create
       description: Re-run the deploy pipeline for a cluster whose last change failed.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v3/kubernetes
+      security:
+      - cookieAuth: []
+      - basicAuth: []
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+          description: ''
+        '400':
+          description: Validation error
+        '404':
+          description: Not found
+        '409':
+          description: Another change is running, no pipeline is configured, or the
+            cluster is managed by Terraform and the request is not from Terraform
+            (code managed_by_terraform, ADR-0044)
+  /api/v3/kubernetes/clusters/{id}/deploy/:
+    post:
+      operationId: v3_kubernetes_clusters_deploy_create
+      description: Only a planned cluster can be deployed (409 otherwise). It becomes
+        deploying, and ready once the pipeline succeeded, or error, which Retry deploys
+        again; it does not return to planned.
       parameters:
       - in: path
         name: id
@@ -20596,6 +20632,13 @@ components:
           type: integer
           description: Prefix length of the Load Balancer Pool, /24 to /32 and not
             larger than the IP Pool.
+        dry_run:
+          type: boolean
+          default: false
+          description: 'Create the cluster in MCS and render its cluster.yaml and
+            ArgoCD files to check them, but commit nothing and start no pipeline:
+            no infrastructure changes. The cluster is left planned; deploy it later
+            with POST .../clusters/<id>/deploy/. Needs no Azure DevOps Integration.'
       required:
       - domain
       - load_balancer_ip_pool
@@ -20611,6 +20654,7 @@ components:
       - updating
       - deleting
       - error
+      - planned
       type: string
       description: |-
         * `pending` - Pending
@@ -20619,6 +20663,7 @@ components:
         * `updating` - Updating
         * `deleting` - Deleting
         * `error` - Error
+        * `planned` - Planned
     KubernetesEndpoint:
       type: object
       description: Kubernetes endpoint settings of a vSphere or Proxmox Integration;
@@ -22316,8 +22361,13 @@ components:
           allOf:
           - $ref: '#/components/schemas/ClusterUpgrade'
           nullable: true
+        dry_run:
+          type: boolean
+          description: 'The job only renders (deploy) or only deletes the rows (destroy):
+            no commit, no pipeline run.'
       required:
       - cluster
+      - dry_run
       - job_id
       - jobname
       - message

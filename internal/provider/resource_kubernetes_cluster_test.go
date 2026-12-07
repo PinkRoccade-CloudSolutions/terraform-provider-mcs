@@ -497,3 +497,115 @@ func TestKubernetesOperation_Outcome(t *testing.T) {
 		t.Errorf("normalizeClockTime = %q", got)
 	}
 }
+
+func TestAccKubernetesClusterResource_DryRun(t *testing.T) {
+	mock := newMockAPIServer()
+	defer mock.Close()
+	km := newK8sMock(mock)
+
+	const addr = "mcs_kubernetes_cluster.test"
+	state := func() string {
+		km.mu.Lock()
+		defer km.mu.Unlock()
+		if c, ok := km.clusters["cluster-uuid-1"]; ok {
+			return fmt.Sprint(c["state"])
+		}
+		return "gone"
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProtoV6ProviderFactories(mock.URL()),
+		Steps: []resource.TestStep{
+			{
+				// A dry run: the cluster is created in MCS and left planned; nothing is reported.
+				Config: k8sClusterConfig(mock.URL(), `  dry_run = true`, k8sPool("workers", 3)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "dry_run", "true"),
+					resource.TestCheckNoResourceAttr(addr, "network"),
+					resource.TestCheckNoResourceAttr(addr, "load_balancer_pool"),
+					resource.TestCheckResourceAttr(addr, "api_endpoint", ""),
+					checkK8s(func() error {
+						if b := km.lastBody("POST clusters"); b["dry_run"] != true {
+							return fmt.Errorf("create body without dry_run: %v", b)
+						}
+						if s := state(); s != "planned" {
+							return fmt.Errorf("cluster is %s, want planned", s)
+						}
+						return nil
+					}),
+				),
+			},
+			{
+				// A change to the planned cluster is only checked: it stays planned.
+				Config: k8sClusterConfig(mock.URL(), "  dry_run = true\n  proxy_enabled = true", k8sPool("workers", 3)),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate)},
+				},
+				Check: checkK8s(func() error {
+					if n := km.count("POST deploy"); n != 0 {
+						return fmt.Errorf("deploy called %d times while still planned", n)
+					}
+					if s := state(); s != "planned" {
+						return fmt.Errorf("cluster is %s, want planned", s)
+					}
+					return nil
+				}),
+			},
+			{
+				// dry_run true -> false deploys the planned cluster in place.
+				Config: k8sClusterConfig(mock.URL(), "  proxy_enabled = true", k8sPool("workers", 3)),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction(addr, plancheck.ResourceActionUpdate),
+						plancheck.ExpectUnknownValue(addr, tfjsonpath.New("api_endpoint")),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "id", "cluster-uuid-1"),
+					resource.TestCheckResourceAttr(addr, "dry_run", "false"),
+					resource.TestCheckResourceAttr(addr, "network", "net-uuid-k8s"),
+					resource.TestCheckResourceAttr(addr, "api_endpoint", "https://10.40.1.10:6443"),
+					checkK8s(func() error {
+						if n := km.count("POST deploy"); n != 1 {
+							return fmt.Errorf("deploy called %d times, want 1", n)
+						}
+						if s := state(); s != "ready" {
+							return fmt.Errorf("cluster is %s, want ready", s)
+						}
+						return nil
+					}),
+				),
+			},
+			{
+				// A deployed cluster cannot become planned again: dry_run false -> true recreates it.
+				Config: k8sClusterConfig(mock.URL(), "  dry_run = true\n  proxy_enabled = true", k8sPool("workers", 3)),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(addr, plancheck.ResourceActionDestroyBeforeCreate)},
+				},
+				Check: resource.TestCheckResourceAttr(addr, "dry_run", "true"),
+			},
+		},
+	})
+}
+
+func TestAccKubernetesClusterResource_ImportPlanned(t *testing.T) {
+	mock := newMockAPIServer()
+	defer mock.Close()
+	newK8sMock(mock)
+
+	const addr = "mcs_kubernetes_cluster.test"
+	config := k8sClusterConfig(mock.URL(), `  dry_run = true`, k8sPool("workers", 3))
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProtoV6ProviderFactories(mock.URL()),
+		Steps: []resource.TestStep{
+			{Config: config},
+			{
+				// After an import, dry_run comes from whether MCS has the cluster planned.
+				Config:                  config,
+				ResourceName:            addr,
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"timeouts", "force_upgrade", "acknowledge_customer_managed_updates"},
+			},
+		},
+	})
+}

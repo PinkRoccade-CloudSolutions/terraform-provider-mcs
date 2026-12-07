@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
@@ -45,7 +46,8 @@ const (
 	kubernetesPolicyCustom   = "custom_schedule"
 	kubernetesPolicyManual   = "manual"
 
-	kubernetesStateError = "error"
+	kubernetesStateError   = "error"
+	kubernetesStatePlanned = "planned"
 )
 
 // kubernetesNameRe is the DNS label MCS requires for cluster and Node Pool names.
@@ -80,6 +82,7 @@ type KubernetesClusterResourceModel struct {
 	UpdatePolicy                      types.String   `tfsdk:"update_policy"`
 	CustomWindow                      types.Object   `tfsdk:"custom_window"`
 	AcknowledgeCustomerManagedUpdates types.Bool     `tfsdk:"acknowledge_customer_managed_updates"`
+	DryRun                            types.Bool     `tfsdk:"dry_run"`
 	DeploymentName                    types.String   `tfsdk:"deployment_name"`
 	Customer                          types.String   `tfsdk:"customer"`
 	CustomerName                      types.String   `tfsdk:"customer_name"`
@@ -136,6 +139,17 @@ type kubernetesClusterCreateAPI struct {
 	UpdatePolicy                      string                      `json:"update_policy"`
 	CustomWindow                      *kubernetesWindowAPI        `json:"custom_window,omitempty"`
 	AcknowledgeCustomerManagedUpdates bool                        `json:"acknowledge_customer_managed_updates,omitempty"`
+	DryRun                            bool                        `json:"dry_run,omitempty"`
+}
+
+// replaceClusterWhenReplanning recreates the cluster when dry_run goes from false to true: a
+// deployed cluster cannot be turned back into a planned one. The opposite direction deploys in place.
+func replaceClusterWhenReplanning() planmodifier.Bool {
+	const desc = "Setting this to true on a deployed cluster recreates it as a planned cluster."
+	return boolplanmodifier.RequiresReplaceIf(
+		func(_ context.Context, req planmodifier.BoolRequest, resp *boolplanmodifier.RequiresReplaceIfFuncResponse) {
+			resp.RequiresReplace = !req.StateValue.IsNull() && !req.StateValue.ValueBool() && req.PlanValue.ValueBool()
+		}, desc, desc)
 }
 
 func NewKubernetesClusterResource() resource.Resource {
@@ -395,6 +409,16 @@ func (r *KubernetesClusterResource) Schema(ctx context.Context, _ resource.Schem
 				PlanModifiers: []planmodifier.String{managedByTerraform{}},
 			},
 			"next_maintenance_at": stableString("When the cluster's maintenance window next opens (Europe/Amsterdam); null with `manual`."),
+			"dry_run": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Create the cluster in MCS and only check that its configuration renders: nothing is committed, " +
+					"no pipeline runs and no infrastructure changes. The cluster is left `planned`, and changes to it are " +
+					"again only checked. Set it to `false` afterwards to deploy the planned cluster in place; setting it to " +
+					"`true` on a deployed cluster recreates it. A planned cluster cannot be upgraded.",
+				PlanModifiers: []planmodifier.Bool{replaceClusterWhenReplanning()},
+			},
 		},
 		Blocks: map[string]schema.Block{
 			"timeouts": timeouts.Block(ctx, timeouts.Opts{Create: true, Update: true, Delete: true}),
@@ -497,7 +521,23 @@ func (r *KubernetesClusterResource) ModifyPlan(ctx context.Context, req resource
 	if !plan.UpdatePolicy.Equal(state.UpdatePolicy) || !plan.CustomWindow.Equal(state.CustomWindow) {
 		plan.NextMaintenanceAt = types.StringUnknown()
 	}
+	if deploysPlanned(&plan, &state) {
+		// The deploy pipeline reports these once it built the cluster.
+		plan.KubernetesVersion = types.StringUnknown()
+		plan.ApiEndpoint = types.StringUnknown()
+		plan.ApiAddress = types.StringUnknown()
+		plan.Network = types.StringUnknown()
+		plan.NetworkName = types.StringUnknown()
+		plan.NetworkPrefix = types.StringUnknown()
+		plan.LoadBalancerPool = types.StringUnknown()
+		plan.LoadBalancerPoolPrefix = types.StringUnknown()
+	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+}
+
+// deploysPlanned is whether the apply deploys a planned cluster: dry_run goes from true to false.
+func deploysPlanned(plan, state *KubernetesClusterResourceModel) bool {
+	return state.DryRun.ValueBool() && !plan.DryRun.IsUnknown() && !plan.DryRun.ValueBool()
 }
 
 func kubernetesPoolSpecs(ctx context.Context, l types.List, diags *diag.Diagnostics) []kubernetesNodePoolSpecModel {
@@ -636,6 +676,10 @@ func kubernetesClusterFromAPI(ctx context.Context, m *KubernetesClusterResourceM
 	m.WorkerNodes = types.Int64Value(api.WorkerNodes)
 	m.ManagedBy = types.StringValue(derefString(api.ManagedBy))
 	m.NextMaintenanceAt = strOrNull(api.NextMaintenanceAt)
+	// Kept as configured; only after an import is it not in state yet.
+	if m.DryRun.IsNull() || m.DryRun.IsUnknown() {
+		m.DryRun = types.BoolValue(api.State == kubernetesStatePlanned)
+	}
 }
 
 // managedPoolNames lists the names in node_pools; nil when the list is not known (import).
@@ -677,6 +721,7 @@ func (r *KubernetesClusterResource) Create(ctx context.Context, req resource.Cre
 		CustomWindow:             kubernetesWindowFromObject(plan.CustomWindow),
 		AcknowledgeCustomerManagedUpdates: plan.UpdatePolicy.ValueString() == kubernetesPolicyManual &&
 			plan.AcknowledgeCustomerManagedUpdates.ValueBool(),
+		DryRun: plan.DryRun.ValueBool(),
 	}
 	if body.Tags == nil {
 		body.Tags = map[string]string{}
@@ -726,6 +771,9 @@ func (r *KubernetesClusterResource) Create(ctx context.Context, req resource.Cre
 	}
 	if waitErr == nil && fresh.State == kubernetesStateError {
 		waitErr = fmt.Errorf("the deploy finished, but the cluster is in error: %s", fresh.ErrorMessage)
+	}
+	if waitErr == nil && plan.DryRun.ValueBool() && fresh.State == kubernetesStatePlanned && fresh.ErrorMessage != "" {
+		waitErr = fmt.Errorf("the dry run found a problem: %s", fresh.ErrorMessage)
 	}
 	kubernetesClusterFromAPI(ctx, &plan, &fresh, managed, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -898,7 +946,16 @@ func (r *KubernetesClusterResource) Update(ctx context.Context, req resource.Upd
 	}
 	managed = managedPoolNames(ctx, plan.NodePools, &resp.Diagnostics)
 
-	// 3. Upgrade now, when release changed.
+	// 3. Deploy the planned cluster, when dry_run went from true to false: after the changes
+	// above, which were only checked while it was planned, so the deploy builds all of them.
+	if deploysPlanned(&plan, &state) {
+		if err := runKubernetesChange(waitCtx, r.client, "POST", kubernetesClusterPath(id)+"deploy/", nil); err != nil {
+			fail("Error deploying planned Kubernetes cluster", err)
+			return
+		}
+	}
+
+	// 4. Upgrade now, when release changed.
 	if known(plan.Release) && !plan.Release.Equal(state.Release) {
 		body := map[string]interface{}{"to_release": plan.Release.ValueString()}
 		if plan.ForceUpgrade.ValueBool() {
@@ -992,6 +1049,10 @@ func (r *KubernetesClusterResource) saveAfterFailure(ctx context.Context, id str
 		return
 	}
 	saved := *state
+	if saved.DryRun.ValueBool() && fresh.State != kubernetesStatePlanned {
+		// Its deploy started: it is no longer planned, and the next apply must not deploy it again.
+		saved.DryRun = types.BoolValue(false)
+	}
 	kubernetesClusterFromAPI(ctx, &saved, &fresh, managed, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &saved)...)
 }

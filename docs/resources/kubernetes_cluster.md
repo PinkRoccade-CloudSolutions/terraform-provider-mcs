@@ -17,6 +17,8 @@ Manages an MCS Kubernetes cluster (Talos Linux). MCS creates a new network for t
 
 **Upgrades.** With `update_policy = "platform_schedule"` (the default) or `"custom_schedule"`, MCS upgrades the cluster itself in the maintenance window; leave `release` unset then, or Terraform would try to move it back after a scheduled upgrade. With `update_policy = "manual"` (Customer-Managed Updates; needs `acknowledge_customer_managed_updates = true`) you upgrade the cluster: change `release` to one of `mcs_kubernetes_upgrade_targets` and Terraform runs Upgrade now. MCS staff can set `force_upgrade = true` to upgrade past the upgrade rules.
 
+**Dry run.** `dry_run = true` creates the cluster in MCS (its virtual datacenters, node pools and capacity) and only checks that its configuration renders: MCS commits nothing, runs no pipeline and changes no infrastructure, and keeps the cluster *planned*. Changes to a planned cluster are only checked too, and it cannot be upgraded. Change `dry_run` to `false` to deploy the planned cluster in place (the `update` timeout applies); other changes in the same apply are made first, so the deploy builds them all. If that deploy fails, the cluster is in error and `dry_run` is `false` in state. Changing `dry_run` from `false` to `true` destroys the deployed cluster and creates a new planned one. Destroying a planned cluster only removes it from MCS. A dry run needs no Azure DevOps integration in MCS.
+
 **A failed create.** If the deploy fails after MCS created the cluster, the cluster is kept in state and marked tainted; the next apply destroys it and creates it again. A failed update keeps what MCS applied in state; the next plan shows what is left to do.
 
 ## Example Usage
@@ -113,6 +115,7 @@ output "load_balancer_prefix" {
 | `update_policy`               | String       | No       | `platform_schedule` (default), `custom_schedule` or `manual`. Changed in place. |
 | `custom_window`               | Object       | No       | Maintenance window of a `custom_schedule`; required with it and not allowed otherwise: `week_of_month` (`first`, `second`, `third`, `fourth` or `last`), `weekday` (`0` = Monday .. `6` = Sunday), `start_time` (`HH:MM`, Europe/Amsterdam) and `duration_hours` (1–24). It must fit the bounds of `mcs_kubernetes_lifecycle_settings`. |
 | `acknowledge_customer_managed_updates` | Bool | No     | Must be `true` with `update_policy = "manual"`: the customer accepts being responsible for upgrading the cluster. |
+| `dry_run`                     | Bool         | No       | Create the cluster in MCS and only check its configuration, without deploying it (default `false`). See *Dry run* above. |
 | `timeouts`                    | Block        | No       | `create`, `update` and `delete` durations (e.g. `"2h"`). Create and update default to 90 minutes, delete to 60 minutes. |
 
 **`node_pools` attributes:**
@@ -152,7 +155,7 @@ output "load_balancer_prefix" {
 
 ## Import
 
-The cluster's `node_pools` are imported with every pool of the cluster; remove the ones you manage with `mcs_kubernetes_node_pool` from `node_pools`, or their next plan shows them being removed.
+`dry_run` is `true` when the imported cluster is still planned. The cluster's `node_pools` are imported with every pool of the cluster; remove the ones you manage with `mcs_kubernetes_node_pool` from `node_pools`, or their next plan shows them being removed.
 
 ```shell
 terraform import mcs_kubernetes_cluster.prod <cluster-uuid>
